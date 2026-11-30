@@ -3,6 +3,7 @@ package model
 import "time"
 
 type Base struct {
-	ID        string    `json:"id"`
-	CreatedAt time.Time `json:"created_at"`
+	Estado             string    `json:"estado"`
+	FechaCreacion      time.Time `json:"fecha_creacion"`
+	FechaActualizacion time.Time `json:"fecha_actualizacion"`
 }
