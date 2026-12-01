@@ -1,8 +1,6 @@
-# api-golang
+# aliquo-api
 
-API REST de álbumes en Go basada en [Gin](https://gin-gonic.com/) y PostgreSQL,
-con la estructura de un proyecto listo para desarrollo local y para ejecutarse
-con Docker (PostgreSQL y la API en el mismo contenedor).
+API REST modular para la plataforma Aliquo, implementada en Go con Gin y PostgreSQL.
 
 ## Requisitos
 
@@ -16,12 +14,14 @@ cp .env.example .env        # opcional: ajusta puerto, entorno y contraseña
 make docker-up              # o: docker compose up --build -d
 ```
 
-La API queda disponible en `http://localhost:8080`. PostgreSQL inicializa las
-tablas y los álbumes de ejemplo la primera vez que se crea el volumen de datos.
+La API queda disponible en `http://localhost:8080` y PostgreSQL de Supabase en
+`127.0.0.1:54325`. El esquema mantiene creadas las 12 tablas del dominio
+Plataforma Base, incluso en volúmenes ya existentes.
 
 ```bash
 curl http://localhost:8080/healthz
-curl http://localhost:8080/api/v1/albums
+curl http://localhost:8080/api/v1/empresas
+psql postgres://supabase_admin:postgres@127.0.0.1:54325/postgres
 ```
 
 Para ver logs y detener:
@@ -36,6 +36,9 @@ make docker-down
 Requiere un PostgreSQL accesible. La configuración se toma de `DATABASE_URL`
 o, en su defecto, de las variables `POSTGRES_*` (ver tabla abajo).
 
+En desarrollo con Docker, `docker compose up` levanta el servicio `db`
+(PostgreSQL de Supabase) y la API se conecta a él sin tocar nada más.
+
 ```bash
 make run        # go run ./cmd/api
 make test       # go test -race -cover ./...
@@ -49,22 +52,25 @@ make build      # binario en ./bin
 | `GET`    | `/`                     | Información del servicio           |
 | `GET`    | `/healthz`              | Health check (usado por Docker)    |
 | `GET`    | `/api/v1/version`       | Versión, commit y fecha de build   |
-| `GET`    | `/api/v1/albums`        | Lista álbumes (con sus artistas)   |
-| `POST`   | `/api/v1/albums`        | Crea un álbum                      |
-| `GET`    | `/api/v1/albums/{id}`   | Obtiene un álbum                   |
-| `PUT`    | `/api/v1/albums/{id}`   | Reemplaza título, precio y artista |
-| `DELETE` | `/api/v1/albums/{id}`   | Elimina un álbum                   |
+| `GET`    | `/api/v1/{recurso}`        | Lista recursos                         |
+| `POST`   | `/api/v1/{recurso}`        | Crea un recurso                        |
+| `GET`    | `/api/v1/{recurso}/{id}`   | Obtiene un recurso                     |
+| `PUT`    | `/api/v1/{recurso}/{id}`   | Actualiza un recurso                   |
+| `DELETE` | `/api/v1/{recurso}/{id}`   | Elimina un recurso                     |
 
-El cuerpo de creación y actualización usa JSON, por ejemplo:
+Los recursos habilitados son `empresas`, `comunidades`, `usuarios`, `personas`,
+`unidades`, `roles`, `permisos`, `roles-permisos`, `membresias`,
+`relaciones-unidad`, `importaciones` y `errores-importacion`. Los nombres de
+tabla y campos permitidos están definidos por el servidor. Por ejemplo:
 
 ```bash
-curl -X POST http://localhost:8080/api/v1/albums \
+curl -X POST http://localhost:8080/api/v1/empresas \
   -H 'Content-Type: application/json' \
-  -d '{"title":"Blue Train","price":56.99,"artist_id":"1"}'
+  -d '{"nombre_comercial":"Aliquo","razon_social":"Aliquo S.A.","ruc":"0000000000001"}'
 ```
 
-`POST` responde `201` con cabecera `Location` y el álbum con su artista;
-`PUT` responde `200`; `DELETE` responde `204`. Los errores siguen el formato
+`POST` responde `201` con cabecera `Location`; `PUT` responde `200`; `DELETE`
+responde `204`. Los errores siguen el formato
 `{"error":{"code":"...","message":"..."}}` (`400` payload inválido, `404` no
 encontrado, `409` duplicado, `422` validación).
 
@@ -76,10 +82,13 @@ encontrado, `409` duplicado, `422` validación).
 | `DEBUG`              | `false`       | Activa logs de nivel debug                       |
 | `HTTP_PORT`          | `8080`        | Puerto HTTP dentro del contenedor / local        |
 | `DATABASE_URL`       | —             | URL completa de PostgreSQL (sobrestablece todo)   |
+| `SUPABASE_DB_PORT`   | `54325`       | Puerto del PostgreSQL de Supabase en el host     |
+| `SUPABASE_PG_VERSION`| `17.12.0.002` | Tag de la imagen de Supabase                     |
+| `CORS_ALLOW_ORIGIN`  | —             | Orígenes CORS permitidos (separados por coma)    |
 | `POSTGRES_HOST`      | `127.0.0.1`   | Host de PostgreSQL si no hay `DATABASE_URL`      |
 | `PGPORT`             | `5432`        | Puerto de PostgreSQL                             |
-| `POSTGRES_USER`      | `postgres`    | Usuario de PostgreSQL (en compose: `albums`)     |
-| `POSTGRES_DB`        | `postgres`    | Base de datos (en compose: `albums`)             |
+| `POSTGRES_USER`      | `supabase_admin` | Usuario de PostgreSQL (compose: Supabase)      |
+| `POSTGRES_DB`        | `postgres`    | Base de datos (en compose: `postgres`)            |
 | `POSTGRES_PASSWORD`  | —             | Contraseña de PostgreSQL (obligatoria en Docker) |
 
 `docker compose` toma estas variables desde el archivo `.env`.
@@ -99,10 +108,12 @@ encontrado, `409` duplicado, `422` validación).
 │   │   ├── postgres.go        # conexión a PostgreSQL (pgx)
 │   │   └── orm/               # query builder encadenable tipo Supabase
 │   └── version/               # versión inyectada en build con -ldflags
-├── container-entrypoint.sh    # levanta PostgreSQL y la API en el mismo contenedor
-├── postgres-init.sql          # esquema y datos de ejemplo (primer arranque)
+├── container-entrypoint.sh    # esquema + API (Postgres embebido si no hay DATABASE_URL)
+├── supabase/
+│   ├── init/001-plataforma-base.sql  # esquema del dominio Plataforma Base
+│   └── README.md                     # cómo funciona la BD de desarrollo
 ├── Dockerfile                 # build multi-stage (builder + postgres:17-alpine)
-├── docker-compose.yml         # volumen para los datos de PostgreSQL
+├── docker-compose.yml         # servicios db (Supabase) y api
 ├── Makefile
 └── .env.example
 ```
@@ -114,16 +125,16 @@ valores de escritura se envían como parámetros:
 
 ```go
 client := orm.New(db)
-err := client.From("albums").
-    Select("id", "title", "price").
-    Eq("artist_id", "1").
-    Order("title", true).
+err := client.From("usuarios").
+    Select("usuario_id", "nombre_usuario", "email").
+    Eq("estado", "activo").
+    Order("nombre_usuario", true).
     Limit(10).
     All(ctx, func(rows *sql.Rows) error {
         for rows.Next() {
-            var id, title string
-            var price float64
-            if err := rows.Scan(&id, &title, &price); err != nil {
+            var id int64
+            var nombre, email string
+            if err := rows.Scan(&id, &nombre, &email); err != nil {
                 return err
             }
         }
@@ -151,12 +162,17 @@ VERSION=1.0.0 COMMIT=$(git rev-parse --short HEAD) make docker-build
 
 El `Dockerfile` compila con `CGO_ENABLED=0`, inyecta la versión con `-ldflags`
 y define un `HEALTHCHECK` contra `/healthz`. El binario se ejecuta dentro de la
-imagen de PostgreSQL, donde `container-entrypoint.sh` arranca la base de datos
-(y ejecuta `postgres-init.sql` solo cuando el directorio de datos está vacío),
-espera a que esté lista y lanza la API; ante una señal detiene ambos procesos.
+imagen de PostgreSQL. `container-entrypoint.sh` decide la base de datos:
 
-Los datos se conservan en el volumen `pgdata` de `docker compose`.
+- **Con `DATABASE_URL`** (producción, o el servicio `db` de compose): espera a
+  la base externa, aplica `supabase/init/001-plataforma-base.sql` de forma
+  idempotente y lanza la API. No arranca el PostgreSQL embebido.
+- **Sin `DATABASE_URL`**: arranca el PostgreSQL embebido en `127.0.0.1`, aplica
+  el esquema y lanza la API (modo autónomo).
+
+Ante una señal detiene todos los procesos. Los datos de desarrollo se
+conservan en el volumen `supabase_data` de `docker compose`.
 
 ## Nombre del módulo
 
-El módulo se llama `github.com/henvisi-1994/api-golang`.
+El módulo se llama `github.com/acarrion97/aliquo-api`.

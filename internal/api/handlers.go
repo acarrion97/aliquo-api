@@ -1,21 +1,16 @@
 package api
 
 import (
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strings"
 
+	"github.com/acarrion97/aliquo-api/internal/version"
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgconn"
-
-	"github.com/henvisi-1994/api-golang/internal/request"
-	"github.com/henvisi-1994/api-golang/internal/resource"
-	"github.com/henvisi-1994/api-golang/internal/store/orm"
-	"github.com/henvisi-1994/api-golang/internal/version"
 )
 
 type handlers struct {
@@ -23,223 +18,324 @@ type handlers struct {
 	db     *sql.DB
 }
 
-func newHandlers(logger *slog.Logger, db *sql.DB) *handlers {
-	return &handlers{logger: logger, db: db}
-}
+func newHandlers(logger *slog.Logger, db *sql.DB) *handlers { return &handlers{logger: logger, db: db} }
 
 func (h *handlers) root(c *gin.Context) {
-	writeJSON(c, http.StatusOK, map[string]string{
-		"name":    "api-golang",
-		"version": version.Version,
-		"docs":    "/api/v1",
-	})
+	writeJSON(c, http.StatusOK, map[string]string{"name": "aliquo-api", "version": version.Version, "docs": "/api/v1"})
 }
-
 func (h *handlers) health(c *gin.Context) {
 	writeJSON(c, http.StatusOK, map[string]string{"status": "ok"})
 }
-
 func (h *handlers) version(c *gin.Context) {
-	writeJSON(c, http.StatusOK, map[string]string{
-		"version":  version.Version,
-		"commit":   version.Commit,
-		"built_at": version.BuiltAt,
-	})
+	writeJSON(c, http.StatusOK, map[string]string{"version": version.Version, "commit": version.Commit, "built_at": version.BuiltAt})
 }
 
-// listAlbums responds with the list of all albums as JSON.
-func (h *handlers) listAlbums(c *gin.Context) {
-	albums := make([]resource.AlbumResource, 0)
-	err := orm.New(h.db).
-		From("albums").
-		Select(
-			"albums.id AS id",
-			"albums.title AS title",
-			"albums.price AS price",
-			"artists.id AS artist_id",
-			"artists.name AS artist_name",
-		).
-		InnerJoin("artists", "artists.id", "albums.artist_id").
-		Order("albums.id", true).
-		All(c.Request.Context(), func(rows *sql.Rows) error {
-			for rows.Next() {
-				var album resource.AlbumResource
-				if err := rows.Scan(
-					&album.ID,
-					&album.Title,
-					&album.Price,
-					&album.Artist.ID,
-					&album.Artist.Name,
-				); err != nil {
-					return err
-				}
-				albums = append(albums, album)
-			}
-			return rows.Err()
-		})
+// Entity definitions keep SQL identifiers server controlled. Request fields are
+// allowlisted here so callers cannot write audit columns or inject identifiers.
+type entity struct {
+	table, id string
+	fields    []string
+}
+
+var entities = map[string]entity{
+	"empresas":            {"empresas", "empresa_id", []string{"nombre_comercial", "razon_social", "ruc", "estado"}},
+	"comunidades":         {"comunidades", "comunidad_id", []string{"nombre", "ruc", "razon_social", "dia_vencimiento_defecto", "zona_horaria", "mora_habilitada", "empresa_id", "estado"}},
+	"usuarios":            {"usuarios", "usuario_id", []string{"nombre_usuario", "email", "password_temporal_hasta", "empresa_id", "persona_id", "estado"}},
+	"personas":            {"personas", "persona_id", []string{"nombres", "apellidos", "genero", "tipo_identificacion", "numero_identificacion", "email", "empresa_id", "telefono", "estado"}},
+	"unidades":            {"unidades", "unidad_id", []string{"nombre", "codigo", "tipo", "monto_base", "comunidad_id", "dia_vencimiento", "torre_bloque", "estado"}},
+	"roles":               {"roles", "rol_id", []string{"nombre", "estado"}},
+	"permisos":            {"permisos", "permiso_id", []string{"nombre", "estado"}},
+	"roles-permisos":      {"roles_permisos", "rol_permiso_id", []string{"rol_id", "permiso_id", "estado"}},
+	"membresias":          {"membresias", "membresia_id", []string{"usuario_id", "comunidad_id", "rol_id", "estado", "vigente_desde", "vigente_hasta"}},
+	"relaciones-unidad":   {"relaciones_unidad", "relacion_unidad_id", []string{"persona_id", "unidad_id", "tipo", "fecha_inicio", "fecha_fin", "es_responsable_pago", "comunidad_id", "puede_invitar", "estado"}},
+	"importaciones":       {"importaciones", "importacion_id", []string{"tipo", "adjunto_id", "filas_total", "filas_ok", "filas_error", "comunidad_id", "creado_por", "estado"}},
+	"errores-importacion": {"importacion_errores", "importacion_error_id", []string{"fila", "campo", "codigo", "mensaje", "importacion_id"}},
+}
+
+func (h *handlers) list(c *gin.Context) {
+	e, ok := routeEntity(c)
+	if !ok {
+		return
+	}
+	rows, err := h.db.QueryContext(c.Request.Context(), "SELECT * FROM "+e.table+" ORDER BY "+e.id)
 	if err != nil {
-		h.logger.Error("list albums", "err", err)
-		writeError(c, http.StatusInternalServerError, "internal_error", "failed to retrieve albums")
+		h.fail(c, "list "+e.table, err)
 		return
 	}
-
-	writeJSON(c, http.StatusOK, map[string]any{"data": albums})
-}
-
-func (h *handlers) getAlbum(c *gin.Context) {
-	album, err := h.findAlbum(c, c.Param("id"))
+	defer rows.Close()
+	cols, err := rows.Columns()
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			writeError(c, http.StatusNotFound, "not_found", "album not found")
-			return
-		}
-		h.logger.Error("get album", "err", err)
-		writeError(c, http.StatusInternalServerError, "internal_error", "failed to retrieve album")
+		h.fail(c, "list "+e.table, err)
 		return
 	}
-	writeJSON(c, http.StatusOK, album)
-}
-
-func (h *handlers) createAlbum(c *gin.Context) {
-	var input request.AlbumInsertRequest
-	if err := decodeJSON(c, &input); err != nil {
-		writeError(c, http.StatusBadRequest, "invalid_request", err.Error())
-		return
-	}
-	if err := input.Validate(); err != nil {
-		writeError(c, http.StatusUnprocessableEntity, "validation_error", err.Error())
-		return
-	}
-
-	values := map[string]any{
-		"title":     strings.TrimSpace(input.Title),
-		"price":     *input.Price,
-		"artist_id": strings.TrimSpace(input.ArtistID),
-	}
-	id := strings.TrimSpace(input.ID)
-	if id == "" {
-		var err error
-		id, err = newAlbumID()
+	data := make([]map[string]any, 0)
+	for rows.Next() {
+		row, err := scanRow(rows, cols)
 		if err != nil {
-			h.logger.Error("generate album id", "err", err)
-			writeError(c, http.StatusInternalServerError, "internal_error", "failed to create album")
+			h.fail(c, "list "+e.table, err)
 			return
 		}
+		data = append(data, row)
 	}
-	values["id"] = id
-	if _, err := orm.New(h.db).From("albums").Insert(c.Request.Context(), values); err != nil {
-		h.writeAlbumWriteError(c, "create album", err)
+	if err := rows.Err(); err != nil {
+		h.fail(c, "list "+e.table, err)
 		return
 	}
-
-	album, err := h.findAlbum(c, id)
-	if err != nil {
-		h.logger.Error("get created album", "err", err)
-		writeError(c, http.StatusInternalServerError, "internal_error", "album created but could not retrieve it")
-		return
-	}
-	c.Header("Location", "/api/v1/albums/"+album.ID)
-	writeJSON(c, http.StatusCreated, album)
+	writeJSON(c, http.StatusOK, map[string]any{"data": data})
 }
-
-func (h *handlers) updateAlbum(c *gin.Context) {
-	var input request.AlbumUpdateRequest
-	if err := decodeJSON(c, &input); err != nil {
+func (h *handlers) get(c *gin.Context) {
+	e, ok := routeEntity(c)
+	if !ok {
+		return
+	}
+	rows, err := h.db.QueryContext(c.Request.Context(), "SELECT * FROM "+e.table+" WHERE "+e.id+" = $1", c.Param("id"))
+	if err != nil {
+		h.fail(c, "get "+e.table, err)
+		return
+	}
+	defer rows.Close()
+	cols, err := rows.Columns()
+	if err != nil {
+		h.fail(c, "get "+e.table, err)
+		return
+	}
+	if !rows.Next() {
+		if err = rows.Err(); err != nil {
+			h.fail(c, "get "+e.table, err)
+		} else {
+			writeError(c, http.StatusNotFound, "not_found", "resource not found")
+		}
+		return
+	}
+	row, err := scanRow(rows, cols)
+	if err != nil {
+		h.fail(c, "get "+e.table, err)
+		return
+	}
+	writeJSON(c, http.StatusOK, row)
+}
+func (h *handlers) create(c *gin.Context) {
+	e, ok := routeEntity(c)
+	if !ok {
+		return
+	}
+	values, err := decodeFields(c, e)
+	if err != nil {
 		writeError(c, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	if err := input.Validate(); err != nil {
+	if len(values) == 0 {
+		writeError(c, http.StatusUnprocessableEntity, "validation_error", "at least one field is required")
+		return
+	}
+	if err := requireFields(e, values); err != nil {
 		writeError(c, http.StatusUnprocessableEntity, "validation_error", err.Error())
 		return
 	}
-
-	affected, err := orm.New(h.db).From("albums").Eq("id", c.Param("id")).Update(
-		c.Request.Context(),
-		map[string]any{
-			"title":     strings.TrimSpace(input.Title),
-			"price":     *input.Price,
-			"artist_id": strings.TrimSpace(input.ArtistID),
-		},
-	)
+	id := values[e.id]
+	delete(values, e.id)
+	if queryID := strings.TrimSpace(c.Query("id")); queryID != "" {
+		id = queryID
+	}
+	cols, args, err := orderedFields(values)
 	if err != nil {
-		h.writeAlbumWriteError(c, "update album", err)
+		writeError(c, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	if affected == 0 {
-		writeError(c, http.StatusNotFound, "not_found", "album not found")
-		return
+	placeholders := make([]string, len(args))
+	for i := range args {
+		placeholders[i] = fmt.Sprintf("$%d", i+1)
 	}
-
-	album, err := h.findAlbum(c, c.Param("id"))
+	statement := "INSERT INTO " + e.table + " (" + strings.Join(cols, ", ") + ") VALUES (" + strings.Join(placeholders, ", ") + ") RETURNING " + e.id
+	if len(cols) == 0 {
+		statement = "INSERT INTO " + e.table + " DEFAULT VALUES RETURNING " + e.id
+	}
+	if id != nil {
+		cols = append(cols, e.id)
+		args = append(args, id)
+		placeholders = append(placeholders, fmt.Sprintf("$%d", len(args)))
+		statement = "INSERT INTO " + e.table + " (" + strings.Join(cols, ", ") + ") VALUES (" + strings.Join(placeholders, ", ") + ") RETURNING " + e.id
+	}
+	var createdID any
+	err = h.db.QueryRowContext(c.Request.Context(), statement, args...).Scan(&createdID)
 	if err != nil {
-		h.logger.Error("get updated album", "err", err)
-		writeError(c, http.StatusInternalServerError, "internal_error", "album updated but could not retrieve it")
+		h.writeEntityError(c, "create "+e.table, err)
 		return
 	}
-	writeJSON(c, http.StatusOK, album)
+	c.Header("Location", c.Request.URL.Path+"/"+fmt.Sprint(createdID))
+	values[e.id] = createdID
+	writeJSON(c, http.StatusCreated, map[string]any{"data": values})
 }
-
-func (h *handlers) deleteAlbum(c *gin.Context) {
-	affected, err := orm.New(h.db).From("albums").Eq("id", c.Param("id")).Delete(c.Request.Context())
-	if err != nil {
-		h.writeAlbumWriteError(c, "delete album", err)
+func (h *handlers) update(c *gin.Context) {
+	e, ok := routeEntity(c)
+	if !ok {
 		return
 	}
-	if affected == 0 {
-		writeError(c, http.StatusNotFound, "not_found", "album not found")
+	values, err := decodeFields(c, e)
+	if err != nil {
+		writeError(c, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	if len(values) == 0 {
+		writeError(c, http.StatusUnprocessableEntity, "validation_error", "at least one field is required")
+		return
+	}
+	cols, args, err := orderedFields(values)
+	if err != nil {
+		writeError(c, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	sets := make([]string, len(cols))
+	for i, col := range cols {
+		sets[i] = fmt.Sprintf("%s = $%d", col, i+1)
+	}
+	args = append(args, c.Param("id"))
+	res, err := h.db.ExecContext(c.Request.Context(), "UPDATE "+e.table+" SET "+strings.Join(sets, ", ")+fmt.Sprintf(" WHERE %s = $%d", e.id, len(args)), args...)
+	if err != nil {
+		h.writeEntityError(c, "update "+e.table, err)
+		return
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		h.fail(c, "update "+e.table, err)
+		return
+	}
+	if n == 0 {
+		writeError(c, http.StatusNotFound, "not_found", "resource not found")
+		return
+	}
+	writeJSON(c, http.StatusOK, map[string]any{"id": c.Param("id"), "data": values})
+}
+func (h *handlers) delete(c *gin.Context) {
+	e, ok := routeEntity(c)
+	if !ok {
+		return
+	}
+	res, err := h.db.ExecContext(c.Request.Context(), "DELETE FROM "+e.table+" WHERE "+e.id+" = $1", c.Param("id"))
+	if err != nil {
+		h.writeEntityError(c, "delete "+e.table, err)
+		return
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		h.fail(c, "delete "+e.table, err)
+		return
+	}
+	if n == 0 {
+		writeError(c, http.StatusNotFound, "not_found", "resource not found")
 		return
 	}
 	c.Status(http.StatusNoContent)
 }
-
-func (h *handlers) findAlbum(c *gin.Context, id string) (resource.AlbumResource, error) {
-	var album resource.AlbumResource
-	err := orm.New(h.db).
-		From("albums").
-		Select(
-			"albums.id AS id",
-			"albums.title AS title",
-			"albums.price AS price",
-			"artists.id AS artist_id",
-			"artists.name AS artist_name",
-		).
-		InnerJoin("artists", "artists.id", "albums.artist_id").
-		Eq("albums.id", id).
-		All(c.Request.Context(), func(rows *sql.Rows) error {
-			if !rows.Next() {
-				if err := rows.Err(); err != nil {
-					return err
-				}
-				return sql.ErrNoRows
-			}
-			return rows.Scan(&album.ID, &album.Title, &album.Price, &album.Artist.ID, &album.Artist.Name)
-		})
-	return album, err
-}
-
-func newAlbumID() (string, error) {
-	var id [16]byte
-	if _, err := rand.Read(id[:]); err != nil {
-		return "", err
+func routeEntity(c *gin.Context) (entity, bool) {
+	e, ok := entities[c.Param("entity")]
+	if !ok {
+		writeError(c, http.StatusNotFound, "not_found", "resource not found")
+		return entity{}, false
 	}
-	id[6] = (id[6] & 0x0f) | 0x40
-	id[8] = (id[8] & 0x3f) | 0x80
-	encoded := hex.EncodeToString(id[:])
-	return encoded[:8] + "-" + encoded[8:12] + "-" + encoded[12:16] + "-" + encoded[16:20] + "-" + encoded[20:], nil
+	return e, true
 }
-
-func (h *handlers) writeAlbumWriteError(c *gin.Context, operation string, err error) {
-	var postgresError *pgconn.PgError
-	if errors.As(err, &postgresError) {
-		switch postgresError.Code {
+func decodeFields(c *gin.Context, e entity) (map[string]any, error) {
+	var input map[string]any
+	if err := decodeJSON(c, &input); err != nil {
+		return nil, err
+	}
+	allowed := map[string]bool{}
+	for _, f := range e.fields {
+		allowed[f] = true
+	}
+	allowed[e.id] = true
+	for k := range input {
+		if !allowed[k] {
+			return nil, fmt.Errorf("unknown field %q", k)
+		}
+	}
+	return input, nil
+}
+func requireFields(e entity, values map[string]any) error {
+	required := map[string][]string{
+		"empresas":            {"nombre_comercial", "razon_social", "ruc", "estado"},
+		"comunidades":         {"nombre", "empresa_id", "razon_social", "dia_vencimiento_defecto", "estado", "zona_horaria", "mora_habilitada"},
+		"usuarios":            {"nombre_usuario", "email", "empresa_id", "password_temporal_hasta", "persona_id"},
+		"personas":            {"nombres", "email", "empresa_id", "tipo_identificacion", "telefono"},
+		"unidades":            {"nombre", "codigo", "tipo", "monto_base", "comunidad_id", "torre_bloque", "estado"},
+		"roles":               {"nombre", "estado"},
+		"permisos":            {"nombre", "estado"},
+		"roles_permisos":      {"rol_id", "permiso_id", "estado"},
+		"membresias":          {"usuario_id", "comunidad_id", "rol_id", "estado", "vigente_desde"},
+		"relaciones_unidad":   {"persona_id", "unidad_id", "tipo", "fecha_fin", "es_responsable_pago", "comunidad_id", "puede_invitar", "estado"},
+		"importaciones":       {"comunidad_id", "tipo", "adjunto_id", "filas_total", "filas_ok", "filas_error", "creado_por", "estado"},
+		"importacion_errores": {"importacion_id", "fila", "campo", "codigo", "mensaje"},
+	}
+	for _, f := range required[e.table] {
+		if _, ok := values[f]; !ok {
+			return fmt.Errorf("%s is required", f)
+		}
+	}
+	return nil
+}
+func orderedFields(values map[string]any) ([]string, []any, error) {
+	keys := make([]string, 0, len(values))
+	for k := range values {
+		keys = append(keys, k)
+	} // stable field order is supplied by the map-independent sort.
+	for i := 0; i < len(keys); i++ {
+		for j := i + 1; j < len(keys); j++ {
+			if keys[j] < keys[i] {
+				keys[i], keys[j] = keys[j], keys[i]
+			}
+		}
+	}
+	args := make([]any, len(keys))
+	for i, k := range keys {
+		args[i] = values[k]
+	}
+	return keys, args, nil
+}
+func scanRow(rows *sql.Rows, cols []string) (map[string]any, error) {
+	vals := make([]any, len(cols))
+	ptrs := make([]any, len(cols))
+	for i := range vals {
+		ptrs[i] = &vals[i]
+	}
+	if err := rows.Scan(ptrs...); err != nil {
+		return nil, err
+	}
+	out := make(map[string]any, len(cols))
+	for i, k := range cols {
+		if b, ok := vals[i].([]byte); ok {
+			out[k] = string(b)
+		} else {
+			out[k] = vals[i]
+		}
+	}
+	return out, nil
+}
+func (h *handlers) fail(c *gin.Context, op string, err error) {
+	h.logger.Error(op, "err", err)
+	writeError(c, http.StatusInternalServerError, "internal_error", "failed to "+op)
+}
+func (h *handlers) writeEntityError(c *gin.Context, op string, err error) {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) {
+		switch pe.Code {
 		case "23505":
-			writeError(c, http.StatusConflict, "conflict", "album already exists")
+			writeError(c, http.StatusConflict, "conflict", "resource already exists")
 			return
 		case "23503":
-			writeError(c, http.StatusBadRequest, "validation_error", "artist_id does not exist")
+			writeError(c, http.StatusBadRequest, "validation_error", "referenced resource does not exist")
+			return
+		case "23502", "22P02":
+			writeError(c, http.StatusUnprocessableEntity, "validation_error", "invalid resource field")
 			return
 		}
 	}
-	h.logger.Error(operation, "err", err)
-	writeError(c, http.StatusInternalServerError, "internal_error", "failed to "+operation)
+	h.fail(c, op, err)
 }
+
+// legacy method names kept for router compatibility.
+func (h *handlers) listAlbums(c *gin.Context)  { h.list(c) }
+func (h *handlers) getAlbum(c *gin.Context)    { h.get(c) }
+func (h *handlers) createAlbum(c *gin.Context) { h.create(c) }
+func (h *handlers) updateAlbum(c *gin.Context) { h.update(c) }
+func (h *handlers) deleteAlbum(c *gin.Context) { h.delete(c) }

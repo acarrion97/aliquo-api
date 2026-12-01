@@ -1,6 +1,95 @@
-name: api-golang
+name: aliquo-api
 
 services:
+  # --- PostgreSQL de Supabase: dominio Plataforma Base ---
+  db:
+    image: public.ecr.aws/supabase/postgres:${SUPABASE_PG_VERSION:-17.12.0.002}
+    container_name: aliquo-api-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-supabase_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+    ports:
+      - "${SUPABASE_DB_PORT:-54325}:5432"
+    volumes:
+      - supabase_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-supabase_admin} -d ${POSTGRES_DB:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 30s
+    restart: unless-stopped
+
+  # --- Supabase Auth (GoTrue) ---
+  auth:
+    image: public.ecr.aws/supabase/gotrue:${GOTRUE_VERSION:-v2.198.0}
+    container_name: aliquo-api-auth
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgresql://supabase_auth_admin:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-postgres}
+      GOTRUE_DB_MIGRATIONS_PATH: /usr/local/etc/auth/migrations
+      GOTRUE_JWT_SECRET: ${JWT_SECRET}
+      GOTRUE_JWT_ISSUER: ${SUPABASE_URL:-http://localhost:54326}/auth/v1
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_VALID_METHODS: HS256,RS256,ES256
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_SITE_URL: ${SITE_URL:-http://localhost:3000}
+      GOTRUE_URI_ALLOW_LIST: ${SITE_URL:-http://localhost:3000}
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_DISABLE_SIGNUP: "false"
+      GOTRUE_PASSWORD_MIN_LENGTH: "6"
+      GOTRUE_MAILER_URLPATHS_CONFIRMATION: ${SUPABASE_URL:-http://localhost:54326}/auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_RECOVERY: ${SUPABASE_URL:-http://localhost:54326}/auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE: ${SUPABASE_URL:-http://localhost:54326}/auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_INVITE: ${SUPABASE_URL:-http://localhost:54326}/auth/v1/verify
+    ports:
+      - "${AUTH_PORT:-9999}:9999"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9999/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  # --- Gateway: expone /auth/v1 como cualquier proyecto Supabase ---
+  kong:
+    image: public.ecr.aws/supabase/kong:${KONG_VERSION:-2.8.1}
+    container_name: aliquo-api-kong
+    depends_on:
+      auth:
+        condition: service_started
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /home/kong/kong.yml
+      KONG_PLUGINS: bundled
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_ADMIN_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+      KONG_ADMIN_ERROR_LOG: /dev/stderr
+      KONG_NGINX_WORKER_PROCESSES: "1"
+    ports:
+      - "${SUPABASE_PORT:-54326}:8000"
+    volumes:
+      - ./supabase/kong/kong.yml:/home/kong/kong.yml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8000/ >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  # --- API Go: Plataforma Base (12 entidades) ---
   api:
     build:
       context: .
@@ -8,27 +97,30 @@ services:
         VERSION: ${VERSION:-dev}
         COMMIT: ${COMMIT:-none}
         BUILT_AT: ${BUILT_AT:-unknown}
-    image: api-golang:local
-    container_name: api-golang
+    image: aliquo-api:local
+    container_name: aliquo-api
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
-      # host:container
       - "${HTTP_PORT:-8080}:8080"
     environment:
       APP_ENV: ${APP_ENV:-development}
       DEBUG: ${DEBUG:-false}
       HTTP_PORT: "8080"
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
-      POSTGRES_DB: ${POSTGRES_DB:-albums}
-      POSTGRES_USER: ${POSTGRES_USER:-albums}
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    restart: unless-stopped
+      CORS_ALLOW_ORIGIN: ${CORS_ALLOW_ORIGIN:-http://localhost:3000}
+      # Al definirse, la API usa este Postgres y no arranca el embebido.
+      DATABASE_URL: postgres://${POSTGRES_USER:-supabase_admin}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-postgres}?sslmode=disable
+      # Validacion del JWT de Supabase Auth.
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_ISSUER: ${SUPABASE_URL:-http://localhost:54326}/auth/v1
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 30s
       timeout: 3s
       retries: 3
       start_period: 10s
+    restart: unless-stopped
 
 volumes:
-  pgdata:
+  supabase_data:

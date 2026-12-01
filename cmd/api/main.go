@@ -12,9 +12,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/henvisi-1994/api-golang/internal/api"
-	"github.com/henvisi-1994/api-golang/internal/config"
-	"github.com/henvisi-1994/api-golang/internal/store"
+	"github.com/acarrion97/aliquo-api/internal/api"
+	"github.com/acarrion97/aliquo-api/internal/config"
+	"github.com/acarrion97/aliquo-api/internal/store"
 )
 
 func main() {

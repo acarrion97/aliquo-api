@@ -1,4 +1,4 @@
-APP_NAME := api-golang
+APP_NAME := aliquo-api
 IMAGE    := $(APP_NAME):local
 
 VERSION  ?= dev
@@ -6,9 +6,9 @@ COMMIT   ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 BUILT_AT ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 
 LDFLAGS := -s -w \
-	-X github.com/henvisi-1994/api-golang/internal/version.Version=$(VERSION) \
-	-X github.com/henvisi-1994/api-golang/internal/version.Commit=$(COMMIT) \
-	-X github.com/henvisi-1994/api-golang/internal/version.BuiltAt=$(BUILT_AT)
+	-X github.com/acarrion97/aliquo-api/internal/version.Version=$(VERSION) \
+	-X github.com/acarrion97/aliquo-api/internal/version.Commit=$(COMMIT) \
+	-X github.com/acarrion97/aliquo-api/internal/version.BuiltAt=$(BUILT_AT)
 
 .PHONY: help run build test tidy fmt vet docker-build docker-up docker-down docker-logs clean
 

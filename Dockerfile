@@ -18,21 +18,21 @@ ARG BUILT_AT=unknown
 RUN CGO_ENABLED=0 GOOS=linux go build \
     -trimpath \
     -ldflags="-s -w \
-      -X github.com/henvisi-1994/api-golang/internal/version.Version=${VERSION} \
-      -X github.com/henvisi-1994/api-golang/internal/version.Commit=${COMMIT} \
-      -X github.com/henvisi-1994/api-golang/internal/version.BuiltAt=${BUILT_AT}" \
+      -X github.com/acarrion97/aliquo-api/internal/version.Version=${VERSION} \
+      -X github.com/acarrion97/aliquo-api/internal/version.Commit=${COMMIT} \
+      -X github.com/acarrion97/aliquo-api/internal/version.BuiltAt=${BUILT_AT}" \
     -o /out/api ./cmd/api
 
 # ---------- runtime stage: PostgreSQL + API in the same container ----------
 FROM postgres:17-alpine
 
-ENV POSTGRES_DB=albums \
-    POSTGRES_USER=albums \
+ENV POSTGRES_DB=aliquo \
+    POSTGRES_USER=aliquo \
     APP_ENV=production \
     HTTP_PORT=8080
 
 COPY --from=builder /out/api /app/api
-COPY postgres-init.sql /docker-entrypoint-initdb.d/001-albums.sql
+COPY supabase/init/001-plataforma-base.sql /docker-entrypoint-initdb.d/001-plataforma-base.sql
 COPY container-entrypoint.sh /usr/local/bin/container-entrypoint.sh
 RUN chmod +x /usr/local/bin/container-entrypoint.sh
 
