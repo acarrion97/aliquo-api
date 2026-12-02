@@ -29,14 +29,21 @@ func NewRouter(logger *slog.Logger, db *sql.DB) *gin.Engine {
 	r.Use(withRecovery(logger))
 	r.Use(withRequestLogger(logger))
 
+	// Públicas: salud, raíz y versión sin token, para sondas y healthchecks.
 	r.GET("/", h.root)
 	r.GET("/healthz", h.health)
 	r.GET("/api/v1/version", h.version)
-	r.GET("/api/v1/:entity", h.list)
-	r.POST("/api/v1/:entity", h.create)
-	r.GET("/api/v1/:entity/:id", h.get)
-	r.PUT("/api/v1/:entity/:id", h.update)
-	r.DELETE("/api/v1/:entity/:id", h.delete)
+
+	// Datos: exige el access token JWT de Supabase Auth (withAuth).
+	// El preflight OPTIONS no pasa por aquí porque está registrado en r.
+	data := r.Group("/api/v1", withAuth())
+	{
+		data.GET("/:entity", h.list)
+		data.POST("/:entity", h.create)
+		data.GET("/:entity/:id", h.get)
+		data.PUT("/:entity/:id", h.update)
+		data.DELETE("/:entity/:id", h.delete)
+	}
 
 	for _, p := range preflightPaths {
 		r.OPTIONS(p, preflight)

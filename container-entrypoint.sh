@@ -38,6 +38,21 @@ if [ -n "${DATABASE_URL:-}" ]; then
     # gestionado en producción. El Postgres embebido no se arranca.
     echo "Usando base de datos externa (DATABASE_URL)"
     wait_until_ready psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'select 1'
+
+    # Supabase Auth (GoTrue) entra como supabase_auth_admin. La imagen de
+    # PostgreSQL de Supabase deja ese rol SIN contraseña (rolpassword NULL),
+    # y con pg_hba en scram-sha-256 el login remoto falla siempre con
+    # "password authentication failed". Solo si el rol no tiene contraseña
+    # se fija la de AUTH_DB_PASSWORD (o POSTGRES_PASSWORD). Si la consulta
+    # o el ALTER fallan (p. ej. usuario no superusuario) se avisa y se
+    # continúa: esto no debe frenar el arranque de la API.
+    auth_pass=$(printf '%s' "${AUTH_DB_PASSWORD:-${POSTGRES_PASSWORD:-postgres}}" | sed "s/'/''/g")
+    if psql -tAc "select 1 from pg_authid where rolname = 'supabase_auth_admin' and rolpassword is null" "$DATABASE_URL" 2>/dev/null | grep -q '^1$'; then
+        if ! psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -c "ALTER ROLE supabase_auth_admin WITH PASSWORD '${auth_pass}'"; then
+            echo "aviso: no se pudo fijar la contraseña de supabase_auth_admin" >&2
+        fi
+    fi
+
     psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f "$schema"
 else
     # Modo autónomo: PostgreSQL dentro del propio contenedor.

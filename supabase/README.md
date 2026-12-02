@@ -1,6 +1,6 @@
 # supabase/
 
-Base de datos de Aliquo en desarrollo local.
+Base de datos y autenticacion de Aliquo en desarrollo local.
 
 ## Que hay aqui
 
@@ -8,25 +8,50 @@ Base de datos de Aliquo en desarrollo local.
 supabase/
 +-- init/
 |   +-- 001-plataforma-base.sql   # esquema del dominio Plataforma Base
++-- kong/
+|   +-- kong.yml                  # rutas del gateway /auth/v1
 +-- README.md
 ```
 
 ## Como funciona
 
-El servicio `db` de `docker-compose.yml` usa la imagen oficial de
-PostgreSQL de Supabase (`public.ecr.aws/supabase/postgres`). En desarrollo
-esa es la unica base: `docker compose up` la levanta, espera a que este
-lista y despues arranca la API apuntando a ella mediante `DATABASE_URL`.
+El stack local tiene cuatro servicios definidos en `docker-compose.yml`:
 
-El esquema vive en `init/001-plataforma-base.sql` y es **idempotente**
-(`CREATE TABLE IF NOT EXISTS`). Lo aplica `container-entrypoint.sh` en cada
-arranque de la API, asi que no hace falta regenerar el volumen para
-actualizarlo.
+| servicio | imagen | puerto | funcion |
+| -------- | ------ | ------ | ------- |
+| `db` | `public.ecr.aws/supabase/postgres` | 54325 | PostgreSQL con los roles y esquemas internos de Supabase |
+| `auth` | `public.ecr.aws/supabase/gotrue` | 9999 | Supabase Auth (GoTrue) |
+| `kong` | `public.ecr.aws/supabase/kong` | 54326 | Gateway que expone `/auth/v1/*` |
+| `api` | `aliquo-api:local` | 8080 | API Go de Plataforma Base |
 
-> No se monta este directorio sobre `/docker-entrypoint-initdb.d/`: la imagen
-> de Supabase ejecuta ahi sus propios `init-scripts/` y `migrations/`
-> (`migrate.sh`) y taparlos dejaria la instancia sin los roles y permisos
-> internos.
+`db` arranca vacia: la imagen de Supabase ejecuta sus `init-scripts/` y
+`migrations/` (`migrate.sh`) y crea los roles internos. El esquema del
+dominio Plataforma Base vive en `init/001-plataforma-base.sql` y es
+**idempotente** (`CREATE TABLE IF NOT EXISTS`); lo aplica
+`container-entrypoint.sh` en cada arranque de la API, asi que no hace
+falta regenerar el volumen para actualizarlo.
+
+El frontend (y cualquier cliente) usa el gateway como URL de Supabase:
+
+```text
+SUPABASE_URL=http://localhost:54326    # Kong -> GoTrue en /auth/v1
+```
+
+> No se monta este directorio sobre `/docker-entrypoint-initdb.d/`: la
+> imagen de Supabase ejecuta ahi sus propios `init-scripts/` y
+> `migrations/` (`migrate.sh`) y taparlos dejaria la instancia sin los
+> roles y permisos internos.
+
+### Contraseña de supabase_auth_admin
+
+La imagen de PostgreSQL de Supabase **no fija la contraseña** del rol
+`supabase_auth_admin` (queda `rolpassword NULL`) y con `pg_hba.conf`
+en `scram-sha-256` el login remoto de GoTrue falla siempre con
+`password authentication failed`. `container-entrypoint.sh` lo revisa
+en cada arranque y, **solo si el rol no tiene contraseña**, la fija con
+`AUTH_DB_PASSWORD` (por defecto `POSTGRES_PASSWORD`). Si la consulta o
+el `ALTER` fallan se avisa por log y se continua, para no romper
+arranques con un usuario no superusuario.
 
 ## Conectar desde la maquina
 
@@ -35,15 +60,22 @@ psql postgres://supabase_admin:postgres@127.0.0.1:54325/postgres
 ```
 
 El puerto se cambia con `SUPABASE_DB_PORT` en `.env`. Por defecto es
-`54325` para no chocar con otros proyectos de Supabase locales.
+`54325` para no chocar con otros proyectos de Supabase locales. El
+gateway (`SUPABASE_PORT`, por defecto `54326`) no pide credenciales:
+solo enruta.
 
 ## En produccion
 
-No se levanta este servicio. Solo se definen las credenciales reales:
+No se levantan `db`, `auth` ni `kong`. Solo se definen las
+credenciales reales:
 
 ```bash
 DATABASE_URL=postgres://USUARIO:CLAVE@host:5432/base?sslmode=disable
+SUPABASE_URL=https://AUTH.DOMINIO      # GoTrue gestionado
+JWT_SECRET=CLAVE_SECRETA_DEL_ISSUER
 ```
 
-Con esa variable definida, el contenedor de la API **no arranca su**
-PostgreSQL embebido: espera a la base externa, aplica el esquema y arranca.
+Con `DATABASE_URL` definida, el contenedor de la API **no arranca su**
+PostgreSQL embebido: espera a la base externa, aplica el esquema y
+arranca. La autenticacion no cambia: el cliente obtiene el token de
+`SUPABASE_URL` y la API lo valida con `JWT_SECRET`.

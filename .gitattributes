@@ -1,0 +1,2 @@
+# Los scripts sh se ejecutan con sh dentro de Docker: CRLF los rompe.
+*.sh text eol=lf

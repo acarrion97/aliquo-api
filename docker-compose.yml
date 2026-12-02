@@ -32,6 +32,8 @@ services:
     environment:
       GOTRUE_API_HOST: 0.0.0.0
       GOTRUE_API_PORT: "9999"
+      # URL externa del servicio de auth; la exige GoTrue v2.x.
+      API_EXTERNAL_URL: ${SUPABASE_URL:-http://localhost:54326}/auth/v1
       GOTRUE_DB_DRIVER: postgres
       GOTRUE_DB_DATABASE_URL: postgresql://supabase_auth_admin:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-postgres}
       GOTRUE_DB_MIGRATIONS_PATH: /usr/local/etc/auth/migrations
@@ -40,7 +42,6 @@ services:
       GOTRUE_JWT_AUD: authenticated
       GOTRUE_JWT_ADMIN_ROLES: service_role
       GOTRUE_JWT_VALID_METHODS: HS256,RS256,ES256
-      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
       GOTRUE_SITE_URL: ${SITE_URL:-http://localhost:3000}
       GOTRUE_URI_ALLOW_LIST: ${SITE_URL:-http://localhost:3000}
       GOTRUE_MAILER_AUTOCONFIRM: "true"
@@ -82,7 +83,7 @@ services:
     volumes:
       - ./supabase/kong/kong.yml:/home/kong/kong.yml:ro
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8000/ >/dev/null 2>&1 || exit 1"]
+      test: ["CMD", "kong", "health"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -113,6 +114,9 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-supabase_admin}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-postgres}?sslmode=disable
       # Validacion del JWT de Supabase Auth.
       JWT_SECRET: ${JWT_SECRET}
+      # Contraseña que el entrypoint asegura para supabase_auth_admin si
+      # la imagen de Supabase la dejo sin definir.
+      AUTH_DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       JWT_ISSUER: ${SUPABASE_URL:-http://localhost:54326}/auth/v1
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
