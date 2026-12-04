@@ -3,7 +3,17 @@ set -eu
 
 app_pid=""
 postgres_pid=""
-schema=/docker-entrypoint-initdb.d/001-plataforma-base.sql
+schema_dir=/docker-entrypoint-initdb.d
+
+# apply_schemas aplica todos los SQL de init en orden alfabetico (001, 002, ...).
+# Son idempotentes (CREATE ... IF NOT EXISTS), asi que tambien actualiza
+# volumenes existentes, cuyo init solo corre una vez.
+apply_schemas() {
+    for schema in "$schema_dir"/*.sql; do
+        [ -f "$schema" ] || continue
+        psql -v ON_ERROR_STOP=1 "$@" -f "$schema"
+    done
+}
 
 shutdown() {
     if [ -n "$app_pid" ]; then
@@ -38,19 +48,14 @@ if [ -n "${DATABASE_URL:-}" ]; then
     # gestionado en producción. El Postgres embebido no se arranca.
     echo "Usando base de datos externa (DATABASE_URL)"
     wait_until_ready psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'select 1'
-    psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f "$schema"
+    apply_schemas "$DATABASE_URL"
 else
     # Modo autónomo: PostgreSQL dentro del propio contenedor.
     /usr/local/bin/docker-entrypoint.sh postgres -c listen_addresses=127.0.0.1 &
     postgres_pid=$!
     wait_until_ready pg_isready -h 127.0.0.1 -p "${PGPORT:-5432}" -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-postgres}"
 
-    # Aplica el esquema Plataforma Base en cada arranque. Es idempotente y
-    # también actualiza volúmenes existentes, cuyo init solo corre una vez.
-    psql -v ON_ERROR_STOP=1 \
-        -U "${POSTGRES_USER:-postgres}" \
-        -d "${POSTGRES_DB:-postgres}" \
-        -f "$schema"
+    apply_schemas -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-postgres}"
 fi
 
 /app/api &

@@ -37,6 +37,9 @@ services:
       GOTRUE_DB_MIGRATIONS_PATH: /usr/local/etc/auth/migrations
       GOTRUE_JWT_SECRET: ${JWT_SECRET}
       GOTRUE_JWT_ISSUER: ${SUPABASE_URL:-http://localhost:54326}/auth/v1
+      # Requerido por GoTrue >= 2.19x: URL publica propia del servicio auth.
+      API_EXTERNAL_URL: ${SUPABASE_URL:-http://localhost:54326}/auth/v1
+      GOTRUE_API_EXTERNAL_URL: ${SUPABASE_URL:-http://localhost:54326}/auth/v1
       GOTRUE_JWT_AUD: authenticated
       GOTRUE_JWT_ADMIN_ROLES: service_role
       GOTRUE_JWT_VALID_METHODS: HS256,RS256,ES256
@@ -89,7 +92,7 @@ services:
       start_period: 20s
     restart: unless-stopped
 
-  # --- API Go: Plataforma Base (12 entidades) ---
+  # --- API Go: Plataforma Base (12) + Suscripciones SaaS (7 entidades) ---
   api:
     build:
       context: .

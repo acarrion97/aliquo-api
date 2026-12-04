@@ -32,7 +32,7 @@ ENV POSTGRES_DB=aliquo \
     HTTP_PORT=8080
 
 COPY --from=builder /out/api /app/api
-COPY supabase/init/001-plataforma-base.sql /docker-entrypoint-initdb.d/001-plataforma-base.sql
+COPY supabase/init/*.sql /docker-entrypoint-initdb.d/
 COPY container-entrypoint.sh /usr/local/bin/container-entrypoint.sh
 RUN chmod +x /usr/local/bin/container-entrypoint.sh
 
