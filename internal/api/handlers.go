@@ -58,6 +58,17 @@ var entities = map[string]entity{
 	"suscripciones-complementos": {"suscripciones_complementos", "suscripcion_complemento_id", []string{"suscripcion_id", "comunidad_id", "codigo_modulo", "limite_garitas", "limite_qr_mensual", "precio_mensual", "fecha_inicio", "fecha_fin", "estado"}},
 	"facturas-suscripcion":       {"facturas_suscripcion", "factura_suscripcion_id", []string{"suscripcion_id", "periodo", "monto", "fecha_vencimiento", "estado", "clave_idempotencia"}},
 	"pagos-suscripcion":          {"pagos_suscripcion", "pago_suscripcion_id", []string{"factura_suscripcion_id", "monto", "referencia", "estado", "clave_idempotencia", "fecha_pago", "confirmado_por", "fecha_confirmacion"}},
+	// Cobranzas (Documento Maestro v2.3, seccion 10.3).
+	"conceptos-cobro":    {"conceptos_cobro", "concepto_id", []string{"comunidad_id", "codigo", "nombre", "tipo", "estado"}},
+	"tarifas":            {"tarifas", "tarifa_id", []string{"nombre", "monto", "frecuencia", "dia_vencimiento", "comunidad_id", "vigencia_desde", "vigencia_hasta", "estado", "concepto_id", "unidad_id"}},
+	"cuentas-receptoras": {"cuentas_receptoras", "cuenta_receptora_id", []string{"banco", "tipo_cuenta", "numero_cuenta", "titular", "identificacion_titular", "comunidad_id", "estado"}},
+	"emisiones-periodos": {"emisiones_periodos", "emision_periodo_id", []string{"comunidad_id", "periodo", "cargos_generados", "ejecutada_por", "fecha_ejecucion", "estado"}},
+	"cargos":             {"cargos", "cargo_id", []string{"periodo", "monto", "fecha_vencimiento", "tarifa_id", "unidad_id", "tipo", "fecha_emision", "comunidad_id", "emision_periodo_id", "estado", "clave_idempotencia", "responsable_persona_id", "concepto_id"}},
+	"ajustes-de-cargos":  {"ajustes_de_cargos", "ajuste_cargo_id", []string{"tipo_ajuste", "monto", "razon", "cargo_id", "creado_por", "comunidad_id", "estado"}},
+	"pagos":              {"pagos", "pago_id", []string{"monto", "metodo_pago", "referencia", "fecha_confirmacion", "comunidad_id", "unidad_id", "reportado_por", "revisado_por", "fecha_reporte", "fecha_revision", "cuenta_receptora_id", "clave_idempotencia", "estado", "motivo_rechazo", "fecha_pago", "reversa_de_id"}},
+	"creditos-unidades":  {"creditos_unidades", "credito_unidad_id", []string{"unidad_id", "monto_original", "saldo", "comunidad_id", "pago_id", "estado", "clave_idempotencia"}},
+	"asignaciones-pagos": {"asignaciones_pagos", "asignacion_pago_id", []string{"monto", "pago_id", "cargo_id", "credito_unidad_id", "comunidad_id", "estado", "reversa_de_id", "clave_idempotencia"}},
+	"pagos-eventos":      {"pagos_eventos", "pago_evento_id", []string{"pago_id", "estado_anterior", "estado_nuevo", "actor_id", "motivo", "comunidad_id"}},
 }
 
 func (h *handlers) list(c *gin.Context) {
@@ -282,6 +293,17 @@ func requireFields(e entity, values map[string]any) error {
 		"suscripciones_complementos": {"suscripcion_id", "comunidad_id", "codigo_modulo", "limite_garitas", "fecha_inicio", "estado"},
 		"facturas_suscripcion":       {"suscripcion_id", "periodo", "monto", "fecha_vencimiento", "estado"},
 		"pagos_suscripcion":          {"factura_suscripcion_id", "monto", "estado"},
+		// Cobranzas: requeridos segun el diccionario de datos v2.3 (10.3).
+		"conceptos_cobro":    {"comunidad_id", "codigo", "nombre", "tipo", "estado"},
+		"tarifas":            {"nombre", "monto", "frecuencia", "dia_vencimiento", "comunidad_id", "vigencia_desde", "estado", "concepto_id"},
+		"cuentas_receptoras": {"banco", "tipo_cuenta", "numero_cuenta", "titular", "identificacion_titular", "comunidad_id", "estado"},
+		"emisiones_periodos": {"comunidad_id", "periodo", "cargos_generados", "ejecutada_por", "estado"},
+		"cargos":             {"periodo", "monto", "fecha_vencimiento", "unidad_id", "tipo", "fecha_emision", "comunidad_id", "estado", "concepto_id"},
+		"ajustes_de_cargos":  {"tipo_ajuste", "monto", "razon", "cargo_id", "creado_por", "comunidad_id", "estado"},
+		"pagos":              {"monto", "metodo_pago", "comunidad_id", "unidad_id", "reportado_por", "fecha_reporte", "cuenta_receptora_id", "estado"},
+		"creditos_unidades":  {"unidad_id", "monto_original", "saldo", "comunidad_id", "pago_id", "estado"},
+		"asignaciones_pagos": {"monto", "pago_id", "cargo_id", "comunidad_id", "estado"},
+		"pagos_eventos":      {"pago_id", "estado_nuevo", "actor_id", "comunidad_id"},
 	}
 	for _, f := range required[e.table] {
 		if _, ok := values[f]; !ok {

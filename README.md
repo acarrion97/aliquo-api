@@ -58,10 +58,17 @@ make build      # binario en ./bin
 | `PUT`    | `/api/v1/{recurso}/{id}`   | Actualiza un recurso                   |
 | `DELETE` | `/api/v1/{recurso}/{id}`   | Elimina un recurso                     |
 
-Los recursos habilitados son `empresas`, `comunidades`, `usuarios`, `personas`,
-`unidades`, `roles`, `permisos`, `roles-permisos`, `membresias`,
-`relaciones-unidad`, `importaciones` y `errores-importacion`. Los nombres de
-tabla y campos permitidos están definidos por el servidor. Por ejemplo:
+Los recursos habilitados son los 12 de la Plataforma Base (`empresas`,
+`comunidades`, `usuarios`, `personas`, `unidades`, `roles`, `permisos`,
+`roles-permisos`, `membresias`, `relaciones-unidad`, `importaciones` y
+`errores-importacion`), los 7 de Suscripciones SaaS (`planes-suscripcion`,
+`caracteristicas`, `caracteristicas-planes`, `suscripciones`,
+`suscripciones-complementos`, `facturas-suscripcion` y
+`pagos-suscripcion`) y los 10 de Cobranzas (Documento Maestro v2.3,
+sección 10.3): `conceptos-cobro`, `tarifas`, `cuentas-receptoras`,
+`emisiones-periodos`, `cargos`, `ajustes-de-cargos`, `pagos`,
+`creditos-unidades`, `asignaciones-pagos` y `pagos-eventos`. Los nombres
+de tabla y campos permitidos están definidos por el servidor. Por ejemplo:
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/empresas \
