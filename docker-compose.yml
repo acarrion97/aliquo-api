@@ -40,7 +40,6 @@ services:
       GOTRUE_JWT_SECRET: ${JWT_SECRET}
       GOTRUE_JWT_ISSUER: ${SUPABASE_URL:-http://localhost:54326}/auth/v1
       # Requerido por GoTrue >= 2.19x: URL publica propia del servicio auth.
-      API_EXTERNAL_URL: ${SUPABASE_URL:-http://localhost:54326}/auth/v1
       GOTRUE_API_EXTERNAL_URL: ${SUPABASE_URL:-http://localhost:54326}/auth/v1
       GOTRUE_JWT_AUD: authenticated
       GOTRUE_JWT_ADMIN_ROLES: service_role

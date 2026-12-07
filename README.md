@@ -67,7 +67,14 @@ Los recursos habilitados son los 12 de la Plataforma Base (`empresas`,
 `pagos-suscripcion`) y los 10 de Cobranzas (Documento Maestro v2.3,
 sección 10.3): `conceptos-cobro`, `tarifas`, `cuentas-receptoras`,
 `emisiones-periodos`, `cargos`, `ajustes-de-cargos`, `pagos`,
-`creditos-unidades`, `asignaciones-pagos` y `pagos-eventos`. Los nombres
+`creditos-unidades`, `asignaciones-pagos` y `pagos-eventos`) y los 11 de ALIQUO Access (Documento Maestro v2.3,
+sección 10.4): `visitantes`, `invitaciones`, `credenciales-qr`,
+`eventos-de-acceso`, `movimientos-cupos`, `puntos-acceso`,
+`dispositivos-acceso`, `guardias-puntos-acceso`, `sesiones-dispositivos`,
+`media-acceso` y `cupos-invitaciones`) y los 6 de Documentos y soporte
+(Documento Maestro v2.3, sección 10.5): `documentos`, `adjuntos`,
+`permisos-documentos`, `tickets`, `tickets-eventos` y `adjuntos-tickets`.
+Los nombres
 de tabla y campos permitidos están definidos por el servidor. Por ejemplo:
 
 ```bash
@@ -117,7 +124,9 @@ encontrado, `409` duplicado, `422` validación).
 │   └── version/               # versión inyectada en build con -ldflags
 ├── container-entrypoint.sh    # esquema + API (Postgres embebido si no hay DATABASE_URL)
 ├── supabase/
-│   ├── init/001-plataforma-base.sql  # esquema del dominio Plataforma Base
+│   ├── init/                       # esquemas idempotentes 001…004:
+│   │                               # Plataforma Base, Suscripciones SaaS,
+│   │                               # Cobranzas y ALIQUO Access
 │   └── README.md                     # cómo funciona la BD de desarrollo
 ├── Dockerfile                 # build multi-stage (builder + postgres:17-alpine)
 ├── docker-compose.yml         # servicios db (Supabase) y api

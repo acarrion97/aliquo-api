@@ -7,7 +7,11 @@ Base de datos y autenticacion de Aliquo en desarrollo local.
 ```text
 supabase/
 +-- init/
-|   +-- 001-plataforma-base.sql   # esquema del dominio Plataforma Base
+|   +-- 001-plataforma-base.sql        # esquema del dominio Plataforma Base
+|   +-- 002-suscripciones-saas.sql     # esquema del dominio Suscripciones SaaS
+|   +-- 003-cobranzas.sql              # esquema del dominio Cobranzas
+|   +-- 004-aliquo-access.sql          # esquema del dominio ALIQUO Access
+|   +-- 005-documentos-soporte.sql     # esquema del dominio Documentos y soporte
 +-- kong/
 |   +-- kong.yml                  # rutas del gateway /auth/v1
 +-- README.md
@@ -25,11 +29,11 @@ El stack local tiene cuatro servicios definidos en `docker-compose.yml`:
 | `api` | `aliquo-api:local` | 8080 | API Go de Plataforma Base |
 
 `db` arranca vacia: la imagen de Supabase ejecuta sus `init-scripts/` y
-`migrations/` (`migrate.sh`) y crea los roles internos. El esquema del
-dominio Plataforma Base vive en `init/001-plataforma-base.sql` y es
-**idempotente** (`CREATE TABLE IF NOT EXISTS`); lo aplica
+`migrations/` (`migrate.sh`) y crea los roles internos. El esquema de
+los dominios vive en `init/001-…` a `init/005-….sql` y es
+**idempotente** (`CREATE TABLE IF NOT EXISTS`); los aplica
 `container-entrypoint.sh` en cada arranque de la API, asi que no hace
-falta regenerar el volumen para actualizarlo.
+falta regenerar el volumen para actualizarlos.
 
 El frontend (y cualquier cliente) usa el gateway como URL de Supabase:
 

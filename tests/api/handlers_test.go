@@ -206,3 +206,157 @@ func TestCobranzasCreateValidatesRequiredFieldsBeforeDatabaseAccess(t *testing.T
 		}
 	}
 }
+
+// --- ALIQUO Access (Documento Maestro v2.3, seccion 10.4) ---
+
+func TestAccesoEntitiesAreRegistered(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	entities := []string{
+		"visitantes",
+		"invitaciones",
+		"credenciales-qr",
+		"eventos-de-acceso",
+		"movimientos-cupos",
+		"puntos-acceso",
+		"dispositivos-acceso",
+		"guardias-puntos-acceso",
+		"sesiones-dispositivos",
+		"media-acceso",
+		"cupos-invitaciones",
+	}
+	for _, entity := range entities {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/"+entity, nil))
+		// Con db=nil el listado falla al tocar la base: se acepta cualquier
+		// respuesta que NO sea 404 (la entidad esta registrada).
+		if recorder.Code == http.StatusNotFound {
+			t.Errorf("entity %q is not registered: %d", entity, recorder.Code)
+		}
+	}
+}
+
+func TestAccesoCreateRejectsUnknownFields(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	tokenHash := strings.Repeat("a", 64)
+	cases := map[string]string{
+		"visitantes":             `{"nombres":"Ana","apellidos":"Perez","tipo_visitante":"invitado","comunidad_id":1,"estado":"activo","hack":1}`,
+		"invitaciones":           `{"validez_inicio":"2026-12-01T10:00:00Z","validez_final":"2026-12-01T12:00:00Z","usuario_id":1,"unidad_id":1,"comunidad_id":1,"tipo_invitacion":"puntual","estado":"activa","hack":1}`,
+		"credenciales-qr":        `{"token_hash":"` + tokenHash + `","fecha_expiracion":"2026-12-01T12:00:00Z","usos_consumidos":0,"limite_usos":1,"invitacion_id":1,"comunidad_id":1,"estado":"activa","hack":1}`,
+		"eventos-de-acceso":      `{"tipo_evento":"ingreso","resultado":"permitido","fecha_ocurrencia":"2026-12-01T10:00:00Z","punto_acceso_id":1,"guardia_usuario_id":1,"dispositivo_acceso_id":1,"comunidad_id":1,"sesion_dispositivo_id":1,"hack":1}`,
+		"movimientos-cupos":      `{"comunidad_id":1,"persona_id":1,"invitacion_id":1,"periodo":"2026-12-01","delta":-1,"motivo":"emision","creado_por":1,"cupo_invitacion_id":1,"hack":1}`,
+		"puntos-acceso":          `{"nombre":"Garita 1","tipo":"principal","direccion":"Av. Principal 100","comunidad_id":1,"estado":"activo","hack":1}`,
+		"dispositivos-acceso":    `{"codigo":"DIS-01","nombre":"Scanner","punto_acceso_id":1,"comunidad_id":1,"estado":"activo","hack":1}`,
+		"guardias-puntos-acceso": `{"comunidad_id":1,"usuario_id":1,"punto_acceso_id":1,"vigente_desde":"2026-12-01T08:00:00Z","estado":"vigente","hack":1}`,
+		"sesiones-dispositivos":  `{"dispositivo_acceso_id":1,"comunidad_id":1,"usuario_id":1,"inicio":"2026-12-01T08:00:00Z","ip":"10.0.0.10","user_agent":"Mozilla/5.0","estado":"abierta","hack":1}`,
+		"media-acceso":           `{"tipo_archivo":"foto","conservar_hasta":"2027-12-01T00:00:00Z","evento_acceso_id":1,"adjunto_id":1,"comunidad_id":1,"estado":"activo","hack":1}`,
+		"cupos-invitaciones":     `{"comunidad_id":1,"limite_mensual":10,"permite_excepcion":true,"vigente_desde":"2026-12-01T00:00:00Z","estado":"vigente","hack":1}`,
+	}
+	for entity, body := range cases {
+		recorder := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/"+entity, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		handler.ServeHTTP(recorder, req)
+		if recorder.Code != http.StatusBadRequest {
+			t.Errorf("entity %q: expected %d, got %d: %s", entity, http.StatusBadRequest, recorder.Code, recorder.Body.String())
+		}
+	}
+}
+
+func TestAccesoCreateValidatesRequiredFieldsBeforeDatabaseAccess(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	cases := map[string]string{
+		// Faltan campos requeridos: valida antes de tocar la base.
+		"visitantes":             `{"nombres":"Ana"}`,
+		"invitaciones":           `{"validez_inicio":"2026-12-01T10:00:00Z"}`,
+		"credenciales-qr":        `{"usos_consumidos":0}`,
+		"eventos-de-acceso":      `{"tipo_evento":"ingreso"}`,
+		"movimientos-cupos":      `{"delta":-1}`,
+		"puntos-acceso":          `{"nombre":"Garita 1"}`,
+		"dispositivos-acceso":    `{"codigo":"DIS-01"}`,
+		"guardias-puntos-acceso": `{"comunidad_id":1}`,
+		"sesiones-dispositivos":  `{"inicio":"2026-12-01T08:00:00Z"}`,
+		"media-acceso":           `{"tipo_archivo":"foto"}`,
+		"cupos-invitaciones":     `{"comunidad_id":1}`,
+	}
+	for entity, body := range cases {
+		recorder := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/"+entity, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		handler.ServeHTTP(recorder, req)
+		if recorder.Code != http.StatusUnprocessableEntity {
+			t.Errorf("entity %q: expected %d, got %d: %s", entity, http.StatusUnprocessableEntity, recorder.Code, recorder.Body.String())
+		}
+	}
+}
+
+// --- Documentos y soporte (Documento Maestro v2.3, seccion 10.5) ---
+
+func TestDocumentosSoporteEntitiesAreRegistered(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	entities := []string{
+		"documentos",
+		"adjuntos",
+		"permisos-documentos",
+		"tickets",
+		"tickets-eventos",
+		"adjuntos-tickets",
+	}
+	for _, entity := range entities {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/"+entity, nil))
+		// Con db=nil el listado falla al tocar la base: se acepta cualquier
+		// respuesta que NO sea 404 (la entidad esta registrada).
+		if recorder.Code == http.StatusNotFound {
+			t.Errorf("entity %q is not registered: %d", entity, recorder.Code)
+		}
+	}
+}
+
+func TestDocumentosSoporteCreateRejectsUnknownFields(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	cases := map[string]string{
+		"documentos":          `{"titulo":"Contrato de arriendo","tipo":"contrato","visibilidad":true,"comunidad_id":1,"estado":"activo","hack":1}`,
+		"adjuntos":            `{"storage_path":"privada/a.pdf","mime_type":"application/pdf","tamanio":1024,"comunidad_id":1,"checksum":"abc","estado_escaneo":"pendiente","subido_por":1,"estado":"activo","hack":1}`,
+		"permisos-documentos": `{"comunidad_id":1,"documento_id":1,"persona_id":1,"otorgado_por":1,"vigente_desde":"2026-12-01T00:00:00Z","hack":1}`,
+		"tickets":             `{"comunidad_id":1,"solicitante_id":1,"prioridad":"media","unidad_id":1,"categoria":"mantenimiento","titulo":"Fuga","descripcion":"Fuga en el pasillo","estado":"abierto","hack":1}`,
+		"tickets-eventos":     `{"fecha_incidencia":"2026-12-01T10:00:00Z","descripcion":"Visita tecnica","usuario_id":1,"ticket_id":1,"comunidad_id":1,"hack":1}`,
+		"adjuntos-tickets":    `{"comunidad_id":1,"ticket_id":1,"adjunto_id":1,"hack":1}`,
+	}
+	for entity, body := range cases {
+		recorder := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/"+entity, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		handler.ServeHTTP(recorder, req)
+		if recorder.Code != http.StatusBadRequest {
+			t.Errorf("entity %q: expected %d, got %d: %s", entity, http.StatusBadRequest, recorder.Code, recorder.Body.String())
+		}
+	}
+}
+
+func TestDocumentosSoporteCreateValidatesRequiredFieldsBeforeDatabaseAccess(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	cases := map[string]string{
+		// Faltan campos requeridos: valida antes de tocar la base.
+		"documentos":          `{"titulo":"Contrato"}`,
+		"adjuntos":            `{"storage_path":"privada/a.pdf"}`,
+		"permisos-documentos": `{"comunidad_id":1}`,
+		"tickets":             `{"titulo":"Fuga"}`,
+		"tickets-eventos":     `{"descripcion":"Visita"}`,
+		"adjuntos-tickets":    `{"comunidad_id":1}`,
+	}
+	for entity, body := range cases {
+		recorder := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/"+entity, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		handler.ServeHTTP(recorder, req)
+		if recorder.Code != http.StatusUnprocessableEntity {
+			t.Errorf("entity %q: expected %d, got %d: %s", entity, http.StatusUnprocessableEntity, recorder.Code, recorder.Body.String())
+		}
+	}
+}

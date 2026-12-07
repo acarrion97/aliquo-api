@@ -69,6 +69,25 @@ var entities = map[string]entity{
 	"creditos-unidades":  {"creditos_unidades", "credito_unidad_id", []string{"unidad_id", "monto_original", "saldo", "comunidad_id", "pago_id", "estado", "clave_idempotencia"}},
 	"asignaciones-pagos": {"asignaciones_pagos", "asignacion_pago_id", []string{"monto", "pago_id", "cargo_id", "credito_unidad_id", "comunidad_id", "estado", "reversa_de_id", "clave_idempotencia"}},
 	"pagos-eventos":      {"pagos_eventos", "pago_evento_id", []string{"pago_id", "estado_anterior", "estado_nuevo", "actor_id", "motivo", "comunidad_id"}},
+	// ALIQUO Access (Documento Maestro v2.3, seccion 10.4).
+	"visitantes":             {"visitantes", "visitante_id", []string{"nombres", "apellidos", "tipo_visitante", "telefono_contacto", "numero_identificacion", "tipo_identificacion", "comunidad_id", "estado"}},
+	"invitaciones":           {"invitaciones", "invitacion_id", []string{"validez_inicio", "validez_final", "usuario_id", "unidad_id", "comunidad_id", "visitante_id", "tipo_invitacion", "motivo", "cancelada_en", "cancelada_por", "relacion_unidad_id", "clave_idempotencia", "estado"}},
+	"credenciales-qr":        {"credenciales_qr", "credencial_qr_id", []string{"token_hash", "fecha_expiracion", "usos_consumidos", "limite_usos", "invitacion_id", "revocado_en", "comunidad_id", "estado"}},
+	"eventos-de-acceso":      {"eventos_de_acceso", "evento_acceso_id", []string{"tipo_evento", "resultado", "razon", "fecha_ocurrencia", "invitacion_id", "punto_acceso_id", "guardia_usuario_id", "dispositivo_acceso_id", "comunidad_id", "credencial_qr_id", "evento_origen_id", "sesion_dispositivo_id", "unidad_id", "clave_idempotencia", "identidad_verificada"}},
+	"movimientos-cupos":      {"movimientos_cupos", "movimiento_cupo_id", []string{"comunidad_id", "persona_id", "invitacion_id", "periodo", "delta", "motivo", "creado_por", "cupo_invitacion_id", "clave_idempotencia"}},
+	"puntos-acceso":          {"puntos_acceso", "punto_acceso_id", []string{"nombre", "tipo", "direccion", "comunidad_id", "estado"}},
+	"dispositivos-acceso":    {"dispositivos_acceso", "dispositivo_acceso_id", []string{"codigo", "nombre", "punto_acceso_id", "comunidad_id", "revocado_en", "ultima_conexion", "estado"}},
+	"guardias-puntos-acceso": {"guardias_puntos_acceso", "guardia_punto_acceso_id", []string{"comunidad_id", "usuario_id", "punto_acceso_id", "vigente_desde", "vigente_hasta", "estado"}},
+	"sesiones-dispositivos":  {"sesiones_dispositivos", "sesion_dispositivo_id", []string{"dispositivo_acceso_id", "comunidad_id", "usuario_id", "inicio", "fin", "ip", "user_agent", "motivo_cierre", "estado"}},
+	"media-acceso":           {"media_acceso", "media_acceso_id", []string{"tipo_archivo", "conservar_hasta", "evento_acceso_id", "adjunto_id", "comunidad_id", "estado"}},
+	"cupos-invitaciones":     {"cupos_invitaciones", "cupo_invitacion_id", []string{"comunidad_id", "persona_id", "tipo_invitacion", "limite_mensual", "permite_excepcion", "vigente_desde", "vigente_hasta", "estado"}},
+	// Documentos y soporte (Documento Maestro v2.3, seccion 10.5).
+	"documentos":          {"documentos", "documento_id", []string{"titulo", "tipo", "visibilidad", "comunidad_id", "unidad_id", "persona_id", "vigente_desde", "vigente_hasta", "estado"}},
+	"adjuntos":            {"adjuntos", "adjunto_id", []string{"storage_path", "mime_type", "tamanio", "documento_id", "comunidad_id", "checksum", "estado_escaneo", "subido_por", "pago_id", "conservar_hasta", "estado"}},
+	"permisos-documentos": {"permisos_documentos", "permiso_documento_id", []string{"comunidad_id", "documento_id", "persona_id", "otorgado_por", "vigente_desde", "vigente_hasta"}},
+	"tickets":             {"tickets", "ticket_id", []string{"comunidad_id", "solicitante_id", "responsable_id", "prioridad", "unidad_id", "categoria", "titulo", "descripcion", "estado"}},
+	"tickets-eventos":     {"tickets_eventos", "ticket_evento_id", []string{"fecha_incidencia", "descripcion", "usuario_id", "ticket_id", "comunidad_id"}},
+	"adjuntos-tickets":    {"adjuntos_tickets", "adjunto_ticket_id", []string{"comunidad_id", "ticket_id", "adjunto_id"}},
 }
 
 func (h *handlers) list(c *gin.Context) {
@@ -304,6 +323,25 @@ func requireFields(e entity, values map[string]any) error {
 		"creditos_unidades":  {"unidad_id", "monto_original", "saldo", "comunidad_id", "pago_id", "estado"},
 		"asignaciones_pagos": {"monto", "pago_id", "cargo_id", "comunidad_id", "estado"},
 		"pagos_eventos":      {"pago_id", "estado_nuevo", "actor_id", "comunidad_id"},
+		// ALIQUO Access: requeridos segun el diccionario de datos v2.3 (10.4).
+		"visitantes":             {"nombres", "apellidos", "tipo_visitante", "comunidad_id", "estado"},
+		"invitaciones":           {"validez_inicio", "validez_final", "usuario_id", "unidad_id", "comunidad_id", "tipo_invitacion", "estado"},
+		"credenciales_qr":        {"token_hash", "fecha_expiracion", "usos_consumidos", "limite_usos", "invitacion_id", "comunidad_id", "estado"},
+		"eventos_de_acceso":      {"tipo_evento", "resultado", "fecha_ocurrencia", "punto_acceso_id", "guardia_usuario_id", "dispositivo_acceso_id", "comunidad_id", "sesion_dispositivo_id"},
+		"movimientos_cupos":      {"comunidad_id", "persona_id", "invitacion_id", "periodo", "delta", "motivo", "creado_por", "cupo_invitacion_id"},
+		"puntos_acceso":          {"nombre", "tipo", "direccion", "comunidad_id", "estado"},
+		"dispositivos_acceso":    {"codigo", "nombre", "punto_acceso_id", "comunidad_id", "estado"},
+		"guardias_puntos_acceso": {"comunidad_id", "usuario_id", "punto_acceso_id", "vigente_desde", "estado"},
+		"sesiones_dispositivos":  {"dispositivo_acceso_id", "comunidad_id", "usuario_id", "inicio", "ip", "user_agent", "estado"},
+		"media_acceso":           {"tipo_archivo", "conservar_hasta", "evento_acceso_id", "adjunto_id", "comunidad_id", "estado"},
+		"cupos_invitaciones":     {"comunidad_id", "limite_mensual", "permite_excepcion", "vigente_desde", "estado"},
+		// Documentos y soporte: requeridos segun el diccionario de datos v2.3 (10.5).
+		"documentos":          {"titulo", "tipo", "visibilidad", "comunidad_id", "estado"},
+		"adjuntos":            {"storage_path", "mime_type", "tamanio", "comunidad_id", "checksum", "estado_escaneo", "subido_por", "estado"},
+		"permisos_documentos": {"comunidad_id", "documento_id", "persona_id", "otorgado_por", "vigente_desde"},
+		"tickets":             {"comunidad_id", "solicitante_id", "prioridad", "unidad_id", "categoria", "titulo", "descripcion", "estado"},
+		"tickets_eventos":     {"fecha_incidencia", "descripcion", "usuario_id", "ticket_id", "comunidad_id"},
+		"adjuntos_tickets":    {"comunidad_id", "ticket_id", "adjunto_id"},
 	}
 	for _, f := range required[e.table] {
 		if _, ok := values[f]; !ok {
