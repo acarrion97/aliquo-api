@@ -2,11 +2,14 @@ package api
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/acarrion97/aliquo-api/internal/version"
 	"github.com/gin-gonic/gin"
@@ -88,6 +91,12 @@ var entities = map[string]entity{
 	"tickets":             {"tickets", "ticket_id", []string{"comunidad_id", "solicitante_id", "responsable_id", "prioridad", "unidad_id", "categoria", "titulo", "descripcion", "estado"}},
 	"tickets-eventos":     {"tickets_eventos", "ticket_evento_id", []string{"fecha_incidencia", "descripcion", "usuario_id", "ticket_id", "comunidad_id"}},
 	"adjuntos-tickets":    {"adjuntos_tickets", "adjunto_ticket_id", []string{"comunidad_id", "ticket_id", "adjunto_id"}},
+	// Comunicaciones y auditoria (Documento Maestro v2.3, seccion 10.6).
+	"auditorias-eventos":             {"auditorias_eventos", "auditoria_evento_id", []string{"comunidad_id", "actor_id", "entidad_id", "accion", "metadata", "entidad_tipo", "ip", "fecha_auditoria"}},
+	"plantillas-notificacion":        {"plantillas_notificacion", "plantilla_notificacion_id", []string{"codigo", "canal", "asunto", "cuerpo", "comunidad_id", "estado"}},
+	"notificaciones":                 {"notificaciones", "notificacion_id", []string{"titulo", "tipo", "cuerpo", "comunidad_id", "plantilla_notificacion_id", "programada_para", "estado", "clave_idempotencia"}},
+	"deliveries-notificaciones":      {"deliveries_notificaciones", "delivery_notificacion_id", []string{"canal", "error", "notificacion_id", "persona_id", "enviado_en", "destinatario", "provider_message_id", "comunidad_id", "estado"}},
+	"consentimientos-notificaciones": {"consentimientos_notificaciones", "consentimiento_notificacion_id", []string{"comunidad_id", "persona_id", "canal", "otorgado", "fuente", "fecha_registro"}},
 }
 
 func (h *handlers) list(c *gin.Context) {
@@ -95,7 +104,11 @@ func (h *handlers) list(c *gin.Context) {
 	if !ok {
 		return
 	}
-	rows, err := h.db.QueryContext(c.Request.Context(), "SELECT * FROM "+e.table+" ORDER BY "+e.id)
+	orderBy := e.id
+	if e.table == "auditorias_eventos" {
+		orderBy = "fecha_auditoria DESC, auditoria_evento_id DESC"
+	}
+	rows, err := h.db.QueryContext(c.Request.Context(), "SELECT * FROM "+e.table+" ORDER BY "+orderBy)
 	if err != nil {
 		h.fail(c, "list "+e.table, err)
 		return
@@ -157,6 +170,10 @@ func (h *handlers) create(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if e.table == "auditorias_eventos" {
+		writeError(c, http.StatusMethodNotAllowed, "method_not_allowed", "audit events are generated automatically by the server")
+		return
+	}
 	values, err := decodeFields(c, e)
 	if err != nil {
 		writeError(c, http.StatusBadRequest, "invalid_request", err.Error())
@@ -202,11 +219,16 @@ func (h *handlers) create(c *gin.Context) {
 	}
 	c.Header("Location", c.Request.URL.Path+"/"+fmt.Sprint(createdID))
 	values[e.id] = createdID
+	h.recordAudit(c, e, "crear_"+e.table, createdID, values)
 	writeJSON(c, http.StatusCreated, map[string]any{"data": values})
 }
 func (h *handlers) update(c *gin.Context) {
 	e, ok := routeEntity(c)
 	if !ok {
+		return
+	}
+	if e.table == "auditorias_eventos" {
+		writeError(c, http.StatusMethodNotAllowed, "method_not_allowed", "audit events are immutable")
 		return
 	}
 	values, err := decodeFields(c, e)
@@ -242,12 +264,24 @@ func (h *handlers) update(c *gin.Context) {
 		writeError(c, http.StatusNotFound, "not_found", "resource not found")
 		return
 	}
+	h.recordAudit(c, e, "actualizar_"+e.table, c.Param("id"), values)
 	writeJSON(c, http.StatusOK, map[string]any{"id": c.Param("id"), "data": values})
 }
 func (h *handlers) delete(c *gin.Context) {
 	e, ok := routeEntity(c)
 	if !ok {
 		return
+	}
+	if e.table == "auditorias_eventos" {
+		writeError(c, http.StatusMethodNotAllowed, "method_not_allowed", "audit events are immutable")
+		return
+	}
+	var deletedValues map[string]any
+	if hasField(e, "comunidad_id") {
+		var cid sql.NullInt64
+		if err := h.db.QueryRowContext(c.Request.Context(), "SELECT comunidad_id FROM "+e.table+" WHERE "+e.id+" = $1", c.Param("id")).Scan(&cid); err == nil && cid.Valid {
+			deletedValues = map[string]any{"comunidad_id": cid.Int64}
+		}
 	}
 	res, err := h.db.ExecContext(c.Request.Context(), "DELETE FROM "+e.table+" WHERE "+e.id+" = $1", c.Param("id"))
 	if err != nil {
@@ -263,6 +297,7 @@ func (h *handlers) delete(c *gin.Context) {
 		writeError(c, http.StatusNotFound, "not_found", "resource not found")
 		return
 	}
+	h.recordAudit(c, e, "eliminar_"+e.table, c.Param("id"), deletedValues)
 	c.Status(http.StatusNoContent)
 }
 func routeEntity(c *gin.Context) (entity, bool) {
@@ -342,6 +377,13 @@ func requireFields(e entity, values map[string]any) error {
 		"tickets":             {"comunidad_id", "solicitante_id", "prioridad", "unidad_id", "categoria", "titulo", "descripcion", "estado"},
 		"tickets_eventos":     {"fecha_incidencia", "descripcion", "usuario_id", "ticket_id", "comunidad_id"},
 		"adjuntos_tickets":    {"comunidad_id", "ticket_id", "adjunto_id"},
+		// Comunicaciones y auditoria: requeridos segun el diccionario de datos
+		// v2.3 (10.6). comunidad_id, actor_id, entidad_id e ip admiten nulos.
+		"auditorias_eventos":             {"accion", "metadata", "entidad_tipo", "fecha_auditoria"},
+		"plantillas_notificacion":        {"codigo", "canal", "asunto", "cuerpo", "comunidad_id", "estado"},
+		"notificaciones":                 {"titulo", "tipo", "cuerpo", "comunidad_id", "estado"},
+		"deliveries_notificaciones":      {"canal", "notificacion_id", "persona_id", "destinatario", "comunidad_id", "estado"},
+		"consentimientos_notificaciones": {"comunidad_id", "persona_id", "canal", "otorgado", "fuente", "fecha_registro"},
 	}
 	for _, f := range required[e.table] {
 		if _, ok := values[f]; !ok {
@@ -407,6 +449,102 @@ func (h *handlers) writeEntityError(c *gin.Context, op string, err error) {
 		}
 	}
 	h.fail(c, op, err)
+}
+
+// recordAudit registra de forma automatica e inmutable cada mutacion (crear,
+// actualizar, eliminar) en auditorias_eventos (Documento Maestro v2.0, §10/§11).
+// Es best-effort para no abortar la operacion principal si falla la bitacora,
+// y omite campos sensibles (tokens, contrasenas) segun §15 (Observabilidad).
+func (h *handlers) recordAudit(c *gin.Context, e entity, action string, entityID any, values map[string]any) {
+	if h.db == nil || e.table == "auditorias_eventos" {
+		return
+	}
+
+	var comunidadID any
+	if values != nil {
+		if cid, ok := values["comunidad_id"]; ok && cid != nil {
+			comunidadID = cid
+		}
+	}
+
+	var actorID any
+	if email := strings.TrimSpace(c.GetString("auth.email")); email != "" {
+		var uid int64
+		if err := h.db.QueryRowContext(c.Request.Context(), "SELECT usuario_id FROM usuarios WHERE lower(email) = lower($1) LIMIT 1", email).Scan(&uid); err == nil {
+			actorID = uid
+		}
+	}
+
+	var parsedEntityID any
+	switch v := entityID.(type) {
+	case int:
+		parsedEntityID = int64(v)
+	case int64:
+		parsedEntityID = v
+	case float64:
+		parsedEntityID = int64(v)
+	case string:
+		if idNum, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil {
+			parsedEntityID = idNum
+		}
+	}
+
+	if comunidadID == nil && parsedEntityID != nil && hasField(e, "comunidad_id") {
+		var cid sql.NullInt64
+		if err := h.db.QueryRowContext(c.Request.Context(), "SELECT comunidad_id FROM "+e.table+" WHERE "+e.id+" = $1", parsedEntityID).Scan(&cid); err == nil && cid.Valid {
+			comunidadID = cid.Int64
+		}
+	}
+
+	var clientIP any
+	if ip := strings.TrimSpace(c.ClientIP()); ip != "" {
+		clientIP = ip
+	}
+
+	metaMap := sanitizeAuditValues(values)
+	metaBytes, err := json.Marshal(metaMap)
+	if err != nil {
+		metaBytes = []byte("{}")
+	}
+
+	const stmt = `INSERT INTO auditorias_eventos (comunidad_id, actor_id, entidad_id, accion, metadata, entidad_tipo, ip, fecha_auditoria)
+		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8)`
+	if _, err := h.db.ExecContext(
+		c.Request.Context(),
+		stmt,
+		comunidadID,
+		actorID,
+		parsedEntityID,
+		action,
+		string(metaBytes),
+		e.table,
+		clientIP,
+		time.Now().UTC(),
+	); err != nil {
+		h.logger.Warn("record audit", "err", err, "accion", action, "entidad_tipo", e.table)
+	}
+}
+
+func hasField(e entity, field string) bool {
+	for _, f := range e.fields {
+		if f == field {
+			return true
+		}
+	}
+	return false
+}
+
+func sanitizeAuditValues(values map[string]any) map[string]any {
+	out := make(map[string]any, len(values))
+	for k, v := range values {
+		lower := strings.ToLower(k)
+		if strings.Contains(lower, "token") || strings.Contains(lower, "password") {
+			out[k] = "[REDACTED]"
+			continue
+		}
+		out[k] = v
+	}
+	return out
 }
 
 // legacy method names kept for router compatibility.

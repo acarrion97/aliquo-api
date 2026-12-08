@@ -4,8 +4,8 @@ import (
 	"time"
 )
 
-// AuditoriaEvento: correccion justificada sobre cargos emitidos
-// (Documento Maestro v2.3, seccion 10.3).
+// ConsentimientoNotificacion: preferencias o consentimientos por persona y
+// canal (Documento Maestro v2.3, seccion 10.6).
 type ConsentimientoNotificacion struct {
 	ConsentimientoNotificacionId int       `json:"consentimiento_notificacion_id"`
 	ComunidadId                  int       `json:"comunidad_id"`

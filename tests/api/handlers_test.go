@@ -360,3 +360,100 @@ func TestDocumentosSoporteCreateValidatesRequiredFieldsBeforeDatabaseAccess(t *t
 		}
 	}
 }
+
+
+// --- Comunicaciones y auditoria (Documento Maestro v2.3, seccion 10.6) ---
+
+func TestAuditoriaEntitiesAreRegistered(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	entities := []string{
+		"auditorias-eventos",
+		"plantillas-notificacion",
+		"notificaciones",
+		"deliveries-notificaciones",
+		"consentimientos-notificaciones",
+	}
+	for _, entity := range entities {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/"+entity, nil))
+		// Con db=nil el listado falla al tocar la base: se acepta cualquier
+		// respuesta que NO sea 404 (la entidad esta registrada).
+		if recorder.Code == http.StatusNotFound {
+			t.Errorf("entity %q is not registered: %d", entity, recorder.Code)
+		}
+	}
+}
+
+func TestAuditoriaCreateRejectsUnknownFields(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	cases := map[string]string{
+		"plantillas-notificacion":        `{"codigo":"recordatorio-vencimiento","canal":"correo","asunto":"Su cuota vence pronto","cuerpo":"Hola","comunidad_id":1,"estado":"activa","hack":1}`,
+		"notificaciones":                 `{"titulo":"Recordatorio","tipo":"cobranza","cuerpo":"Su cuota vence pronto","comunidad_id":1,"estado":"programada","hack":1}`,
+		"deliveries-notificaciones":      `{"canal":"correo","notificacion_id":1,"persona_id":1,"destinatario":"residente@example.com","comunidad_id":1,"estado":"pendiente","hack":1}`,
+		"consentimientos-notificaciones": `{"comunidad_id":1,"persona_id":1,"canal":"correo","otorgado":true,"fuente":"portal","fecha_registro":"2026-12-08T10:00:00Z","hack":1}`,
+	}
+	for entity, body := range cases {
+		recorder := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/"+entity, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		handler.ServeHTTP(recorder, req)
+		if recorder.Code != http.StatusBadRequest {
+			t.Errorf("entity %q: expected %d, got %d: %s", entity, http.StatusBadRequest, recorder.Code, recorder.Body.String())
+		}
+	}
+}
+
+func TestAuditoriaCreateValidatesRequiredFieldsBeforeDatabaseAccess(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	cases := map[string]string{
+		// Faltan codigo, canal, asunto, cuerpo, comunidad_id y estado.
+		"plantillas-notificacion": `{"estado":"activa"}`,
+		// Faltan titulo, tipo, cuerpo, comunidad_id y estado.
+		"notificaciones": `{"clave_idempotencia":"abc"}`,
+		// Faltan canal, notificacion_id, persona_id, destinatario,
+		// comunidad_id y estado.
+		"deliveries-notificaciones": `{"error":"fallo de red"}`,
+		// Faltan comunidad_id, persona_id, canal, fuente y fecha_registro.
+		"consentimientos-notificaciones": `{"otorgado":true}`,
+	}
+	for entity, body := range cases {
+		recorder := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/"+entity, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		handler.ServeHTTP(recorder, req)
+		if recorder.Code != http.StatusUnprocessableEntity {
+			t.Errorf("entity %q: expected %d, got %d: %s", entity, http.StatusUnprocessableEntity, recorder.Code, recorder.Body.String())
+		}
+	}
+}
+
+func TestAuditoriaEventosAreImmutable(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+
+	postReq := httptest.NewRequest(http.MethodPost, "/api/v1/auditorias-eventos", strings.NewReader(`{"accion":"manual"}`))
+	postReq.Header.Set("Content-Type", "application/json")
+	postRec := httptest.NewRecorder()
+	handler.ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST auditorias-eventos: expected %d, got %d: %s", http.StatusMethodNotAllowed, postRec.Code, postRec.Body.String())
+	}
+
+	putReq := httptest.NewRequest(http.MethodPut, "/api/v1/auditorias-eventos/1", strings.NewReader(`{"accion":"alterado"}`))
+	putReq.Header.Set("Content-Type", "application/json")
+	putRec := httptest.NewRecorder()
+	handler.ServeHTTP(putRec, putReq)
+	if putRec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("PUT auditorias-eventos: expected %d, got %d: %s", http.StatusMethodNotAllowed, putRec.Code, putRec.Body.String())
+	}
+
+	delReq := httptest.NewRequest(http.MethodDelete, "/api/v1/auditorias-eventos/1", nil)
+	delRec := httptest.NewRecorder()
+	handler.ServeHTTP(delRec, delReq)
+	if delRec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("DELETE auditorias-eventos: expected %d, got %d: %s", http.StatusMethodNotAllowed, delRec.Code, delRec.Body.String())
+	}
+}

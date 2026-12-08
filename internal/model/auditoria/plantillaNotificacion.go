@@ -2,8 +2,8 @@ package model
 
 import basemodel "github.com/acarrion97/aliquo-api/internal/model"
 
-// PlantillaNotificacion: correccion justificada sobre cargos emitidos
-// (Documento Maestro v2.3, seccion 10.3).
+// PlantillaNotificacion: plantilla por canal y comunidad para comunicaciones
+// (Documento Maestro v2.3, seccion 10.6).
 type PlantillaNotificacion struct {
 	PlantillaNotificacionId int `json:"plantilla_notificacion_id"`
 	basemodel.Base

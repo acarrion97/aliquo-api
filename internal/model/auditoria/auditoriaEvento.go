@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// AuditoriaEvento: correccion justificada sobre cargos emitidos
-// (Documento Maestro v2.3, seccion 10.3).
+// AuditoriaEvento: bitacora transversal de acciones sobre entidades,
+// actor y contexto (Documento Maestro v2.3, seccion 10.6).
 type AuditoriaEvento struct {
 	AuditoriaEventoId int             `json:"auditoria_evento_id"`
 	ComunidadId       int             `json:"comunidad_id"`

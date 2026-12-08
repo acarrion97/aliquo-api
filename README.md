@@ -71,9 +71,12 @@ sección 10.3): `conceptos-cobro`, `tarifas`, `cuentas-receptoras`,
 sección 10.4): `visitantes`, `invitaciones`, `credenciales-qr`,
 `eventos-de-acceso`, `movimientos-cupos`, `puntos-acceso`,
 `dispositivos-acceso`, `guardias-puntos-acceso`, `sesiones-dispositivos`,
-`media-acceso` y `cupos-invitaciones`) y los 6 de Documentos y soporte
+`media-acceso` y `cupos-invitaciones`), los 6 de Documentos y soporte
 (Documento Maestro v2.3, sección 10.5): `documentos`, `adjuntos`,
-`permisos-documentos`, `tickets`, `tickets-eventos` y `adjuntos-tickets`.
+`permisos-documentos`, `tickets`, `tickets-eventos` y `adjuntos-tickets`) y
+los 5 de Comunicaciones y auditoría (Documento Maestro v2.3, sección 10.6):
+`auditorias-eventos`, `plantillas-notificacion`, `notificaciones`,
+`deliveries-notificaciones` y `consentimientos-notificaciones` (51 en total).
 Los nombres
 de tabla y campos permitidos están definidos por el servidor. Por ejemplo:
 

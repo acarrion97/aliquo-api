@@ -30,7 +30,7 @@ El stack local tiene cuatro servicios definidos en `docker-compose.yml`:
 
 `db` arranca vacia: la imagen de Supabase ejecuta sus `init-scripts/` y
 `migrations/` (`migrate.sh`) y crea los roles internos. El esquema de
-los dominios vive en `init/001-…` a `init/005-….sql` y es
+los dominios vive en `init/001-…` a `init/006-….sql` y es
 **idempotente** (`CREATE TABLE IF NOT EXISTS`); los aplica
 `container-entrypoint.sh` en cada arranque de la API, asi que no hace
 falta regenerar el volumen para actualizarlos.

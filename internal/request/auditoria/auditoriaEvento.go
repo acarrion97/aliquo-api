@@ -42,15 +42,13 @@ func (r AuditoriaEventoUpdateRequest) Validate() error {
 }
 
 func validateAuditoriaEventoFields(comunidadId int, actorId int, entidadId string, accion string, metadata json.RawMessage, entidadTipo string, ip string, fechaAuditoria time.Time) error {
-	if comunidadId <= 0 {
-		return errors.New("comunidad_id is required")
-	}
-	if actorId <= 0 {
-		return errors.New("actor_id is required")
-	}
-	if strings.TrimSpace(entidadId) == "" {
-		return errors.New("entidad_id is required")
-	}
+	// Nulos segun el diccionario v2.3 (10.6): comunidad_id, actor_id,
+	// entidad_id e ip son opcionales; obligatorios accion, metadata,
+	// entidad_tipo y fecha_auditoria.
+	_ = comunidadId
+	_ = actorId
+	_ = entidadId
+	_ = ip
 	if strings.TrimSpace(accion) == "" {
 		return errors.New("accion is required")
 	}
@@ -59,9 +57,6 @@ func validateAuditoriaEventoFields(comunidadId int, actorId int, entidadId strin
 	}
 	if strings.TrimSpace(entidadTipo) == "" {
 		return errors.New("entidad_tipo is required")
-	}
-	if strings.TrimSpace(ip) == "" {
-		return errors.New("ip is required")
 	}
 	if fechaAuditoria.IsZero() {
 		return errors.New("fecha_auditoria is required")
