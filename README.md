@@ -14,9 +14,11 @@ cp .env.example .env        # opcional: ajusta puerto, entorno y contraseña
 make docker-up              # o: docker compose up --build -d
 ```
 
-La API queda disponible en `http://localhost:8080` y PostgreSQL de Supabase en
-`127.0.0.1:54325`. El esquema mantiene creadas las 12 tablas del dominio
-Plataforma Base, incluso en volúmenes ya existentes.
+La API queda disponible en `http://localhost:8080`, el gateway de Supabase
+(Kong) en `http://localhost:54326` —rutas `/auth/v1/*` y `/storage/v1/*`—
+y PostgreSQL en `127.0.0.1:54325`. Supabase Storage (puerto `5000`, backend
+de ficheros en el volumen `storage_data`) sirve el bucket `adjuntos` que usa
+el front para documentos y adjuntos.
 
 ```bash
 curl http://localhost:8080/healthz
@@ -127,12 +129,13 @@ encontrado, `409` duplicado, `422` validación).
 │   └── version/               # versión inyectada en build con -ldflags
 ├── container-entrypoint.sh    # esquema + API (Postgres embebido si no hay DATABASE_URL)
 ├── supabase/
-│   ├── init/                       # esquemas idempotentes 001…004:
+│   ├── init/                       # esquemas idempotentes 001…007:
 │   │                               # Plataforma Base, Suscripciones SaaS,
-│   │                               # Cobranzas y ALIQUO Access
+│   │                               # Cobranzas, ALIQUO Access, Documentos,
+│   │                               # Auditoría, Comunicaciones y Storage
 │   └── README.md                     # cómo funciona la BD de desarrollo
 ├── Dockerfile                 # build multi-stage (builder + postgres:17-alpine)
-├── docker-compose.yml         # servicios db (Supabase) y api
+├── docker-compose.yml         # servicios db, auth, kong, storage y api
 ├── Makefile
 └── .env.example
 ```
@@ -184,8 +187,9 @@ y define un `HEALTHCHECK` contra `/healthz`. El binario se ejecuta dentro de la
 imagen de PostgreSQL. `container-entrypoint.sh` decide la base de datos:
 
 - **Con `DATABASE_URL`** (producción, o el servicio `db` de compose): espera a
-  la base externa, aplica `supabase/init/001-plataforma-base.sql` de forma
-  idempotente y lanza la API. No arranca el PostgreSQL embebido.
+  la base externa, aplica todos los `supabase/init/*.sql` en orden
+  (001…007) de forma idempotente y lanza la API. No arranca el
+  PostgreSQL embebido.
 - **Sin `DATABASE_URL`**: arranca el PostgreSQL embebido en `127.0.0.1`, aplica
   el esquema y lanza la API (modo autónomo).
 

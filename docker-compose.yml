@@ -92,6 +92,43 @@ services:
       start_period: 20s
     restart: unless-stopped
 
+  # --- Supabase Storage: archivos y adjuntos (bucket "adjuntos") ---
+  storage:
+    image: public.ecr.aws/supabase/storage-api:${STORAGE_VERSION:-v1.70.3}
+    container_name: aliquo-api-storage
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://supabase_storage_admin:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-postgres}?application_name=storage-api
+      # Mismas claves JWT que auth y la API: el front envia el access token.
+      ANON_KEY: ${SUPABASE_ANON_KEY}
+      SERVICE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
+      AUTH_JWT_SECRET: ${JWT_SECRET}
+      STORAGE_BACKEND: file
+      FILE_STORAGE_BACKEND_PATH: /mnt
+      FILE_SIZE_LIMIT: "52428800"
+      UPLOAD_FILE_SIZE_LIMIT: "52428800000"
+      # Sin S3 ni transformacion de imagenes: el stack local no los usa.
+      S3_PROTOCOL_ENABLED: "false"
+      ENABLE_IMAGE_TRANSFORMATION: "false"
+      VECTOR_ENABLED: "false"
+      TENANT_ID: stub
+      GLOBAL_S3_BUCKET: stub
+      TUS_URL_PATH: /storage/v1/upload/resumable
+      SIGNED_UPLOAD_URL_EXPIRATION_TIME: "7200"
+    ports:
+      - "${STORAGE_PORT:-5000}:5000"
+    volumes:
+      - storage_data:/mnt
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5000/status"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    restart: unless-stopped
+
   # --- API Go: Plataforma Base (12) + Suscripciones SaaS (7 entidades) ---
   api:
     build:
@@ -130,3 +167,4 @@ services:
 
 volumes:
   supabase_data:
+  storage_data:

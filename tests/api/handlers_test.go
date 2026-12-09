@@ -361,7 +361,6 @@ func TestDocumentosSoporteCreateValidatesRequiredFieldsBeforeDatabaseAccess(t *t
 	}
 }
 
-
 // --- Comunicaciones y auditoria (Documento Maestro v2.3, seccion 10.6) ---
 
 func TestAuditoriaEntitiesAreRegistered(t *testing.T) {

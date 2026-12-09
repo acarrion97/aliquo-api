@@ -38,3 +38,15 @@ services:
           - /auth/v1/authorize
     plugins:
       - name: cors
+  # Storage: /storage/v1/* -> storage-api (subida y borrado de adjuntos).
+  # Sin request-transformer: el front ya envia el access token JWT real,
+  # firmado con el mismo JWT_SECRET que AUTH_JWT_SECRET del servicio.
+  - name: storage-v1
+    url: http://storage:5000/
+    routes:
+      - name: storage-v1-all
+        strip_path: true
+        paths:
+          - /storage/v1/
+    plugins:
+      - name: cors
