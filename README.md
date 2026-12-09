@@ -59,6 +59,8 @@ make build      # binario en ./bin
 | `GET`    | `/api/v1/{recurso}/{id}`   | Obtiene un recurso                     |
 | `PUT`    | `/api/v1/{recurso}/{id}`   | Actualiza un recurso                   |
 | `DELETE` | `/api/v1/{recurso}/{id}`   | Elimina un recurso                     |
+| `POST`   | `/api/v1/invitaciones/{id}/qr` | Emite el pase QR de la invitación para compartirlo por WhatsApp (devuelve `token` y `url`; solo se guarda el hash SHA-256) |
+| `GET`    | `/qr/validate?token=…`     | Valida un pase presentado, sin sesión (lectura: no consume usos) |
 
 Los recursos habilitados son los 12 de la Plataforma Base (`empresas`,
 `comunidades`, `usuarios`, `personas`, `unidades`, `roles`, `permisos`,
@@ -129,7 +131,7 @@ encontrado, `409` duplicado, `422` validación).
 │   └── version/               # versión inyectada en build con -ldflags
 ├── container-entrypoint.sh    # esquema + API (Postgres embebido si no hay DATABASE_URL)
 ├── supabase/
-│   ├── init/                       # esquemas idempotentes 001…007:
+│   ├── init/                       # esquemas idempotentes 001…008:
 │   │                               # Plataforma Base, Suscripciones SaaS,
 │   │                               # Cobranzas, ALIQUO Access, Documentos,
 │   │                               # Auditoría, Comunicaciones y Storage
@@ -188,7 +190,7 @@ imagen de PostgreSQL. `container-entrypoint.sh` decide la base de datos:
 
 - **Con `DATABASE_URL`** (producción, o el servicio `db` de compose): espera a
   la base externa, aplica todos los `supabase/init/*.sql` en orden
-  (001…007) de forma idempotente y lanza la API. No arranca el
+  (001…008) de forma idempotente y lanza la API. No arranca el
   PostgreSQL embebido.
 - **Sin `DATABASE_URL`**: arranca el PostgreSQL embebido en `127.0.0.1`, aplica
   el esquema y lanza la API (modo autónomo).

@@ -12,6 +12,9 @@ supabase/
 |   +-- 003-cobranzas.sql              # esquema del dominio Cobranzas
 |   +-- 004-aliquo-access.sql          # esquema del dominio ALIQUO Access
 |   +-- 005-documentos-soporte.sql     # esquema del dominio Documentos y soporte
+|   +-- 006-auditoria.sql              # esquema del dominio Comunicaciones y auditoria
+|   +-- 007-storage-rls.sql            # bucket de archivos y RLS de Supabase Storage
+|   +-- 008-planes-2026.sql            # seed del catalogo comercial de planes (PDF 2026)
 +-- kong/
 |   +-- kong.yml                  # rutas del gateway /auth/v1
 +-- README.md
@@ -30,7 +33,7 @@ El stack local tiene cuatro servicios definidos en `docker-compose.yml`:
 
 `db` arranca vacia: la imagen de Supabase ejecuta sus `init-scripts/` y
 `migrations/` (`migrate.sh`) y crea los roles internos. El esquema de
-los dominios vive en `init/001-…` a `init/007-….sql` y es
+los dominios vive en `init/001-…` a `init/008-….sql` y es
 **idempotente** (`CREATE TABLE IF NOT EXISTS`); los aplica
 `container-entrypoint.sh` en cada arranque de la API, asi que no hace
 falta regenerar el volumen para actualizarlos.

@@ -17,6 +17,8 @@ var preflightPaths = []string{
 	"/api/v1/version",
 	"/api/v1/:entity",
 	"/api/v1/:entity/:id",
+	"/api/v1/:entity/:id/qr",
+	"/qr/validate",
 }
 
 // NewRouter builds the Gin engine with all routes and middleware.
@@ -34,6 +36,11 @@ func NewRouter(logger *slog.Logger, db *sql.DB) *gin.Engine {
 	r.GET("/healthz", h.health)
 	r.GET("/api/v1/version", h.version)
 
+	// Validación del pase QR sin sesión: la abre el invitado desde el enlace
+	// compartido por WhatsApp (v2.0 secciones 08 y 12). Solo consulta el
+	// pase presentado; nunca consume usos ni expone otras credenciales.
+	r.GET("/qr/validate", h.validateQR)
+
 	// Datos: exige el access token JWT de Supabase Auth (withAuth).
 	// El preflight OPTIONS no pasa por aquí porque está registrado en r.
 	data := r.Group("/api/v1", withAuth())
@@ -43,6 +50,8 @@ func NewRouter(logger *slog.Logger, db *sql.DB) *gin.Engine {
 		data.GET("/:entity/:id", h.get)
 		data.PUT("/:entity/:id", h.update)
 		data.DELETE("/:entity/:id", h.delete)
+		// Emision de QR para compartir (v2.0 seccion 12): solo invitaciones.
+		data.POST("/:entity/:id/qr", h.shareQR)
 	}
 
 	for _, p := range preflightPaths {

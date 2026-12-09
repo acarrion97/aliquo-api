@@ -456,3 +456,35 @@ func TestAuditoriaEventosAreImmutable(t *testing.T) {
 		t.Errorf("DELETE auditorias-eventos: expected %d, got %d: %s", http.StatusMethodNotAllowed, delRec.Code, delRec.Body.String())
 	}
 }
+
+// --- Emision de QR para compartir (Documento Maestro v2.0, seccion 12) ---
+
+func TestShareQRRouteIsRegistered(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+
+	// La ruta solo aplica a invitaciones: cualquier otra entidad -> 404.
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/pagos/1/qr", nil))
+	if recorder.Code != http.StatusNotFound {
+		t.Errorf("non-invitation entity: expected %d, got %d", http.StatusNotFound, recorder.Code)
+	}
+
+	// Id no numerico: se rechaza antes de tocar la base -> 400.
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/invitaciones/abc/qr", nil))
+	if recorder.Code != http.StatusBadRequest {
+		t.Errorf("non-numeric id: expected %d, got %d: %s", http.StatusBadRequest, recorder.Code, recorder.Body.String())
+	}
+
+	// Con la entidad correcta la ruta existe (sin base responde el error
+	// controlado 500, nunca un 404 de ruta ni un panic).
+	recorder = httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/invitaciones/1/qr", nil))
+	if recorder.Code != http.StatusInternalServerError {
+		t.Errorf("invitation id: expected %d, got %d: %s", http.StatusInternalServerError, recorder.Code, recorder.Body.String())
+	}
+	if !strings.Contains(recorder.Body.String(), "database_unavailable") {
+		t.Errorf("expected controlled database_unavailable error, got: %s", recorder.Body.String())
+	}
+}
