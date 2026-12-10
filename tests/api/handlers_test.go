@@ -56,6 +56,66 @@ func TestCreateValidatesRequiredFieldsBeforeDatabaseAccess(t *testing.T) {
 	}
 }
 
+func TestPaymentTransitionRequiresRejectionReason(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/pagos/1/estado", strings.NewReader(`{"estado":"rechazado"}`))
+	req.Header.Set("Content-Type", "application/json")
+	handler.ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected %d, got %d: %s", http.StatusUnprocessableEntity, recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestPaymentStatusCannotBeChangedThroughGenericUpdate(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/pagos/1", strings.NewReader(`{"estado":"confirmado"}`))
+	req.Header.Set("Content-Type", "application/json")
+	handler.ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected %d, got %d: %s", http.StatusMethodNotAllowed, recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestFinancialPaymentCannotBeDeleted(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodDelete, "/api/v1/pagos/1", nil))
+	if recorder.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected %d, got %d: %s", http.StatusMethodNotAllowed, recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestNewPaymentMustStartAsReported(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	recorder := httptest.NewRecorder()
+	body := `{"monto":50,"metodo_pago":"transferencia","comunidad_id":1,"unidad_id":1,"reportado_por":1,"fecha_reporte":"2026-12-01T00:00:00Z","cuenta_receptora_id":1,"estado":"confirmado"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/pagos", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	handler.ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected %d, got %d: %s", http.StatusUnprocessableEntity, recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestNewPaymentCannotSetReviewMetadata(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	recorder := httptest.NewRecorder()
+	body := `{"monto":50,"metodo_pago":"transferencia","comunidad_id":1,"unidad_id":1,"reportado_por":1,"revisado_por":2,"fecha_reporte":"2026-12-01T00:00:00Z","cuenta_receptora_id":1,"estado":"reportado"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/pagos", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	handler.ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected %d, got %d: %s", http.StatusUnprocessableEntity, recorder.Code, recorder.Body.String())
+	}
+}
+
 // --- Suscripciones SaaS (Documento Maestro v2.3, seccion 10.2) ---
 
 func TestSuscripcionesEntitiesAreRegistered(t *testing.T) {
@@ -167,7 +227,6 @@ func TestCobranzasCreateRejectsUnknownFields(t *testing.T) {
 		"pagos":              `{"monto":50.0,"metodo_pago":"transferencia","comunidad_id":1,"unidad_id":1,"reportado_por":1,"fecha_reporte":"2026-12-01","cuenta_receptora_id":1,"estado":"reportado","hack":1}`,
 		"creditos-unidades":  `{"unidad_id":1,"monto_original":10.0,"saldo":10.0,"comunidad_id":1,"pago_id":1,"estado":"activo","hack":1}`,
 		"asignaciones-pagos": `{"monto":10.0,"pago_id":1,"cargo_id":1,"comunidad_id":1,"estado":"aplicada","hack":1}`,
-		"pagos-eventos":      `{"pago_id":1,"estado_nuevo":"reportado","actor_id":1,"comunidad_id":1,"hack":1}`,
 	}
 	for entity, body := range cases {
 		recorder := httptest.NewRecorder()
@@ -194,7 +253,6 @@ func TestCobranzasCreateValidatesRequiredFieldsBeforeDatabaseAccess(t *testing.T
 		"pagos":              `{"monto":50.0}`,
 		"creditos-unidades":  `{"saldo":10.0}`,
 		"asignaciones-pagos": `{"monto":10.0}`,
-		"pagos-eventos":      `{"estado_nuevo":"reportado"}`,
 	}
 	for entity, body := range cases {
 		recorder := httptest.NewRecorder()
@@ -204,6 +262,33 @@ func TestCobranzasCreateValidatesRequiredFieldsBeforeDatabaseAccess(t *testing.T
 		if recorder.Code != http.StatusUnprocessableEntity {
 			t.Errorf("entity %q: expected %d, got %d: %s", entity, http.StatusUnprocessableEntity, recorder.Code, recorder.Body.String())
 		}
+	}
+}
+
+func TestServerManagedWorkflowRecordsRejectDirectCreation(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	for _, entity := range []string{"pagos-eventos", "credenciales-qr", "eventos-de-acceso"} {
+		recorder := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/"+entity, strings.NewReader(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+		handler.ServeHTTP(recorder, req)
+		if recorder.Code != http.StatusMethodNotAllowed {
+			t.Errorf("entity %q: expected %d, got %d: %s", entity, http.StatusMethodNotAllowed, recorder.Code, recorder.Body.String())
+		}
+	}
+}
+
+func TestNewInvitationMustStartAsVigente(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	recorder := httptest.NewRecorder()
+	body := `{"validez_inicio":"2026-12-01T10:00:00Z","validez_final":"2026-12-01T12:00:00Z","usuario_id":1,"unidad_id":1,"comunidad_id":1,"tipo_invitacion":"puntual","estado":"cancelada"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/invitaciones", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	handler.ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected %d, got %d: %s", http.StatusUnprocessableEntity, recorder.Code, recorder.Body.String())
 	}
 }
 
@@ -239,12 +324,9 @@ func TestAccesoEntitiesAreRegistered(t *testing.T) {
 func TestAccesoCreateRejectsUnknownFields(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
-	tokenHash := strings.Repeat("a", 64)
 	cases := map[string]string{
 		"visitantes":             `{"nombres":"Ana","apellidos":"Perez","tipo_visitante":"invitado","comunidad_id":1,"estado":"activo","hack":1}`,
 		"invitaciones":           `{"validez_inicio":"2026-12-01T10:00:00Z","validez_final":"2026-12-01T12:00:00Z","usuario_id":1,"unidad_id":1,"comunidad_id":1,"tipo_invitacion":"puntual","estado":"activa","hack":1}`,
-		"credenciales-qr":        `{"token_hash":"` + tokenHash + `","fecha_expiracion":"2026-12-01T12:00:00Z","usos_consumidos":0,"limite_usos":1,"invitacion_id":1,"comunidad_id":1,"estado":"activa","hack":1}`,
-		"eventos-de-acceso":      `{"tipo_evento":"ingreso","resultado":"permitido","fecha_ocurrencia":"2026-12-01T10:00:00Z","punto_acceso_id":1,"guardia_usuario_id":1,"dispositivo_acceso_id":1,"comunidad_id":1,"sesion_dispositivo_id":1,"hack":1}`,
 		"movimientos-cupos":      `{"comunidad_id":1,"persona_id":1,"invitacion_id":1,"periodo":"2026-12-01","delta":-1,"motivo":"emision","creado_por":1,"cupo_invitacion_id":1,"hack":1}`,
 		"puntos-acceso":          `{"nombre":"Garita 1","tipo":"principal","direccion":"Av. Principal 100","comunidad_id":1,"estado":"activo","hack":1}`,
 		"dispositivos-acceso":    `{"codigo":"DIS-01","nombre":"Scanner","punto_acceso_id":1,"comunidad_id":1,"estado":"activo","hack":1}`,
@@ -271,8 +353,6 @@ func TestAccesoCreateValidatesRequiredFieldsBeforeDatabaseAccess(t *testing.T) {
 		// Faltan campos requeridos: valida antes de tocar la base.
 		"visitantes":             `{"nombres":"Ana"}`,
 		"invitaciones":           `{"validez_inicio":"2026-12-01T10:00:00Z"}`,
-		"credenciales-qr":        `{"usos_consumidos":0}`,
-		"eventos-de-acceso":      `{"tipo_evento":"ingreso"}`,
 		"movimientos-cupos":      `{"delta":-1}`,
 		"puntos-acceso":          `{"nombre":"Garita 1"}`,
 		"dispositivos-acceso":    `{"codigo":"DIS-01"}`,

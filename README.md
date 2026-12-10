@@ -60,7 +60,26 @@ make build      # binario en ./bin
 | `PUT`    | `/api/v1/{recurso}/{id}`   | Actualiza un recurso                   |
 | `DELETE` | `/api/v1/{recurso}/{id}`   | Elimina un recurso                     |
 | `POST`   | `/api/v1/invitaciones/{id}/qr` | Emite el pase QR de la invitación para compartirlo por WhatsApp (devuelve `token` y `url`; solo se guarda el hash SHA-256) |
+| `POST`   | `/api/v1/invitaciones/{id}/revocar` | Cancela una invitación vigente e invalida sus credenciales QR activas de forma atómica |
+| `POST`   | `/api/v1/pagos/{id}/estado` | Cambia el estado de un pago y registra la transición de forma atómica |
 | `GET`    | `/qr/validate?token=…`     | Valida un pase presentado, sin sesión (lectura: no consume usos) |
+
+Los pagos nuevos deben comenzar en `reportado`. La transición requiere un usuario
+ALIQUO asociado al correo autenticado; `rechazado` exige motivo. Las transiciones
+permitidas son `reportado → en_revision/confirmado/rechazado` y
+`en_revision → confirmado/rechazado`. El estado confirmado no aplica
+automáticamente el pago a cargos: la asignación contable sigue siendo una
+operación independiente. No se permite borrar pagos ni modificar su estado con
+el CRUD genérico; las transiciones generan eventos inmutables en `pagos_eventos`
+y una entrada de auditoría. La reversión requiere una operación compensatoria
+que preserve asignaciones y saldos, por lo que no se ofrece como un cambio de
+estado directo.
+
+Las invitaciones nuevas comienzan en `vigente`; no se editan ni eliminan con el
+CRUD genérico. Su revocación registra quién la realizó y cuándo, e invalida en
+la misma transacción las credenciales QR activas. `pagos-eventos`,
+`credenciales-qr` y `eventos-de-acceso` son registros administrados por flujos
+del servidor y no aceptan altas directas.
 
 Los recursos habilitados son los 12 de la Plataforma Base (`empresas`,
 `comunidades`, `usuarios`, `personas`, `unidades`, `roles`, `permisos`,
