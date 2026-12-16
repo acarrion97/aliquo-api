@@ -21,6 +21,13 @@ var preflightPaths = []string{
 	"/api/v1/invitaciones/:id/revocar",
 	"/api/v1/:entity/:id/qr",
 	"/qr/validate",
+	"/api/v1/guardia/context",
+	"/api/v1/guardia/sesiones",
+	"/api/v1/guardia/sesiones/:id/cerrar",
+	"/api/v1/guardia/escanear",
+	"/api/v1/guardia/entradas",
+	"/api/v1/guardia/ingresados",
+	"/api/v1/guardia/salidas",
 }
 
 // NewRouter builds the Gin engine with all routes and middleware.
@@ -56,6 +63,13 @@ func NewRouter(logger *slog.Logger, db *sql.DB) *gin.Engine {
 		data.POST("/invitaciones/:id/revocar", h.revokeInvitation)
 		// Emision de QR para compartir (v2.0 seccion 12): solo invitaciones.
 		data.POST("/:entity/:id/qr", h.shareQR)
+		data.GET("/guardia/context", h.guardContext)
+		data.POST("/guardia/sesiones", h.startGuardSession)
+		data.POST("/guardia/sesiones/:id/cerrar", h.closeGuardSession)
+		data.POST("/guardia/escanear", h.scanGuardQR)
+		data.POST("/guardia/entradas", h.confirmGuardEntry)
+		data.GET("/guardia/ingresados", h.listGuardInside)
+		data.POST("/guardia/salidas", h.recordGuardExit)
 	}
 
 	for _, p := range preflightPaths {

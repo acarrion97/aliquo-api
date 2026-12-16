@@ -56,6 +56,35 @@ func TestCreateValidatesRequiredFieldsBeforeDatabaseAccess(t *testing.T) {
 	}
 }
 
+func TestAccessSessionsCanOnlyBeManagedByGuardWorkflow(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	recorder := httptest.NewRecorder()
+	body := `{"dispositivo_acceso_id":1,"comunidad_id":1,"usuario_id":1,"inicio":"2026-12-16T00:00:00Z","ip":"127.0.0.1","user_agent":"test","estado":"activa"}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sesiones-dispositivos", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	handler.ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected %d, got %d: %s", http.StatusMethodNotAllowed, recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestGuardEntryRequiresIdentityVerification(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	recorder := httptest.NewRecorder()
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/guardia/entradas",
+		strings.NewReader(`{"sesion_dispositivo_id":1,"credencial_qr_id":1,"identidad_verificada":false}`),
+	)
+	req.Header.Set("Content-Type", "application/json")
+	handler.ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected %d, got %d: %s", http.StatusUnprocessableEntity, recorder.Code, recorder.Body.String())
+	}
+}
+
 func TestPaymentTransitionRequiresRejectionReason(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	handler := api.NewRouter(slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
@@ -331,7 +360,6 @@ func TestAccesoCreateRejectsUnknownFields(t *testing.T) {
 		"puntos-acceso":          `{"nombre":"Garita 1","tipo":"principal","direccion":"Av. Principal 100","comunidad_id":1,"estado":"activo","hack":1}`,
 		"dispositivos-acceso":    `{"codigo":"DIS-01","nombre":"Scanner","punto_acceso_id":1,"comunidad_id":1,"estado":"activo","hack":1}`,
 		"guardias-puntos-acceso": `{"comunidad_id":1,"usuario_id":1,"punto_acceso_id":1,"vigente_desde":"2026-12-01T08:00:00Z","estado":"vigente","hack":1}`,
-		"sesiones-dispositivos":  `{"dispositivo_acceso_id":1,"comunidad_id":1,"usuario_id":1,"inicio":"2026-12-01T08:00:00Z","ip":"10.0.0.10","user_agent":"Mozilla/5.0","estado":"abierta","hack":1}`,
 		"media-acceso":           `{"tipo_archivo":"foto","conservar_hasta":"2027-12-01T00:00:00Z","evento_acceso_id":1,"adjunto_id":1,"comunidad_id":1,"estado":"activo","hack":1}`,
 		"cupos-invitaciones":     `{"comunidad_id":1,"limite_mensual":10,"permite_excepcion":true,"vigente_desde":"2026-12-01T00:00:00Z","estado":"vigente","hack":1}`,
 	}
@@ -357,7 +385,6 @@ func TestAccesoCreateValidatesRequiredFieldsBeforeDatabaseAccess(t *testing.T) {
 		"puntos-acceso":          `{"nombre":"Garita 1"}`,
 		"dispositivos-acceso":    `{"codigo":"DIS-01"}`,
 		"guardias-puntos-acceso": `{"comunidad_id":1}`,
-		"sesiones-dispositivos":  `{"inicio":"2026-12-01T08:00:00Z"}`,
 		"media-acceso":           `{"tipo_archivo":"foto"}`,
 		"cupos-invitaciones":     `{"comunidad_id":1}`,
 	}

@@ -423,6 +423,7 @@ func isAppendOnly(table string) bool {
 	return table == "auditorias_eventos" ||
 		table == "pagos_eventos" ||
 		table == "eventos_de_acceso" ||
+		table == "sesiones_dispositivos" ||
 		table == "credenciales_qr"
 }
 

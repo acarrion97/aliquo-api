@@ -15,6 +15,8 @@ supabase/
 |   +-- 006-auditoria.sql              # esquema del dominio Comunicaciones y auditoria
 |   +-- 007-storage-rls.sql            # bucket de archivos y RLS de Supabase Storage
 |   +-- 008-planes-2026.sql            # seed del catalogo comercial de planes (PDF 2026)
+|   +-- 009-rbac-seed.sql              # seed idempotente de roles y permisos por pantalla/accion
+|   +-- 010-aliquo-access-guard.sql    # garantiza una sola salida por ingreso
 +-- kong/
 |   +-- kong.yml                  # rutas del gateway /auth/v1
 +-- README.md
@@ -33,10 +35,20 @@ El stack local tiene cuatro servicios definidos en `docker-compose.yml`:
 
 `db` arranca vacia: la imagen de Supabase ejecuta sus `init-scripts/` y
 `migrations/` (`migrate.sh`) y crea los roles internos. El esquema de
-los dominios vive en `init/001-…` a `init/008-….sql` y es
+los dominios y catalogos viven en `init/001-…` a `init/010-….sql` y son
 **idempotente** (`CREATE TABLE IF NOT EXISTS`); los aplica
 `container-entrypoint.sh` en cada arranque de la API, asi que no hace
 falta regenerar el volumen para actualizarlos.
+
+El seed RBAC crea los perfiles de la seccion 04 del Documento Maestro v2.0 y
+permisos con el formato `<pantalla>:<accion>` (`read`, `create`, `update`,
+`delete`). La interfaz consume los permisos vinculados al rol de la membresia
+de la comunidad activa; el seed no sustituye la autorizacion server-side.
+
+El flujo de garita valida los pases en linea, registra cada escaneo y consume
+el uso del QR dentro de la misma transaccion que registra el ingreso. Solo una
+sesion activa de guardia en un dispositivo/punto asignado puede operar el
+flujo; la salida se vincula al ingreso y tiene una restriccion unica.
 
 El frontend (y cualquier cliente) usa el gateway como URL de Supabase:
 
