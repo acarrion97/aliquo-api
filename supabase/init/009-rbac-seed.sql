@@ -5,21 +5,23 @@
 ALTER TABLE roles ALTER COLUMN nombre TYPE VARCHAR(100);
 ALTER TABLE permisos ALTER COLUMN nombre TYPE VARCHAR(100);
 
+WITH roles_seed(nombre, aliases) AS (
+    VALUES
+        ('Superadmin ALIQUO', ARRAY['superadmin', 'superadmin aliquo', 'super admin', 'super administrador', 'superadministrador']),
+        ('Administrador', ARRAY['administrador', 'administrador de comunidad', 'admin', 'administracion', 'administración', 'gestor']),
+        ('Tesoreria', ARRAY['tesoreria', 'tesorería', 'tesorero', 'treasury']),
+        ('Directiva', ARRAY['directiva', 'directivo', 'comite directivo', 'comité directivo', 'comite', 'comité', 'board']),
+        ('Propietario', ARRAY['propietario', 'dueno', 'dueño', 'owner']),
+        ('Inquilino/Residente', ARRAY['inquilino', 'residente', 'inquilino/residente', 'tenant']),
+        ('Guardia', ARRAY['guardia', 'vigilante', 'seguridad', 'garita', 'guard'])
+)
 INSERT INTO roles (nombre, estado)
 SELECT seed.nombre, 'activo'
-FROM (VALUES
-    ('Superadmin ALIQUO'),
-    ('Administrador'),
-    ('Tesoreria'),
-    ('Directiva'),
-    ('Propietario'),
-    ('Inquilino/Residente'),
-    ('Guardia')
-) AS seed(nombre)
+FROM roles_seed AS seed
 WHERE NOT EXISTS (
     SELECT 1
     FROM roles r
-    WHERE lower(trim(r.nombre)) = lower(trim(seed.nombre))
+    WHERE lower(trim(r.nombre)) = ANY(seed.aliases)
 );
 
 WITH pantallas(slug) AS (
@@ -58,7 +60,17 @@ WHERE NOT EXISTS (
     WHERE p.nombre = catalogo.nombre
 );
 
-WITH pantallas_admin(slug) AS (
+WITH role_aliases(role_name, aliases) AS (
+    VALUES
+        ('Superadmin ALIQUO', ARRAY['superadmin', 'superadmin aliquo', 'super admin', 'super administrador', 'superadministrador']),
+        ('Administrador', ARRAY['administrador', 'administrador de comunidad', 'admin', 'administracion', 'administración', 'gestor']),
+        ('Tesoreria', ARRAY['tesoreria', 'tesorería', 'tesorero', 'treasury']),
+        ('Directiva', ARRAY['directiva', 'directivo', 'comite directivo', 'comité directivo', 'comite', 'comité', 'board']),
+        ('Propietario', ARRAY['propietario', 'dueno', 'dueño', 'owner']),
+        ('Inquilino/Residente', ARRAY['inquilino', 'residente', 'inquilino/residente', 'tenant']),
+        ('Guardia', ARRAY['guardia', 'vigilante', 'seguridad', 'garita', 'guard'])
+),
+pantallas_admin(slug) AS (
     VALUES
         ('dashboard'),
         ('comunidades'), ('personas'), ('usuarios'), ('unidades'), ('roles'),
@@ -82,7 +94,7 @@ pantallas_superadmin(slug) AS (
         ('caracteristicas-planes'), ('suscripciones'), ('suscripciones-complementos'),
         ('facturas-suscripcion'), ('pagos-suscripcion'), ('puntos-acceso'),
         ('dispositivos-acceso'), ('guardias-puntos-acceso'), ('sesiones-dispositivos'),
-        ('auditorias-eventos')
+        ('auditorias-eventos'), ('roles'), ('permisos'), ('roles-permisos')
 ),
 pantallas_tesoreria(slug) AS (
     VALUES
@@ -120,7 +132,8 @@ acciones_por_rol(rol, slug, accion) AS (
         OR (rol = 'Superadmin ALIQUO' AND slug IN (
             'empresas', 'planes-suscripcion', 'caracteristicas',
             'caracteristicas-planes', 'suscripciones', 'suscripciones-complementos',
-            'puntos-acceso', 'dispositivos-acceso', 'guardias-puntos-acceso'
+            'puntos-acceso', 'dispositivos-acceso', 'guardias-puntos-acceso',
+            'roles', 'permisos', 'roles-permisos'
         ))
         OR (rol = 'Tesoreria' AND slug <> 'dashboard')
         OR (rol IN ('Propietario', 'Inquilino/Residente') AND slug IN ('pagos', 'invitaciones', 'tickets'))
@@ -137,7 +150,8 @@ acciones_por_rol(rol, slug, accion) AS (
         OR (rol = 'Superadmin ALIQUO' AND slug IN (
             'empresas', 'planes-suscripcion', 'caracteristicas',
             'caracteristicas-planes', 'suscripciones', 'suscripciones-complementos',
-            'puntos-acceso', 'dispositivos-acceso', 'guardias-puntos-acceso'
+            'puntos-acceso', 'dispositivos-acceso', 'guardias-puntos-acceso',
+            'roles', 'permisos', 'roles-permisos'
         ))
         OR (rol = 'Tesoreria' AND slug IN (
             'conceptos-cobro', 'tarifas', 'cuentas-receptoras', 'emisiones-periodos',
@@ -164,7 +178,8 @@ grants AS (
 INSERT INTO roles_permisos (rol_id, permiso_id, estado)
 SELECT r.rol_id, p.permiso_id, 'activo'
 FROM grants g
-JOIN roles r ON r.nombre = g.rol
+JOIN role_aliases ra ON ra.role_name = g.rol
+JOIN roles r ON lower(trim(r.nombre)) = ANY(ra.aliases)
 JOIN permisos p ON p.nombre = g.slug || ':' || g.accion
 WHERE NOT EXISTS (
     SELECT 1
