@@ -104,11 +104,29 @@ func (h *handlers) list(c *gin.Context) {
 	if !ok {
 		return
 	}
+	slug := c.Param("entity")
+	ac, ok := h.accessFor(c)
+	if !ok {
+		return
+	}
+	// Autorizacion y aislamiento por comunidad en servidor: el filtro no
+	// depende de lo que la interfaz muestre (P0).
+	scope := readScope(e, slug, "read", ac)
+	if scope.deny {
+		writeJSON(c, http.StatusOK, map[string]any{"data": []map[string]any{}})
+		return
+	}
 	orderBy := e.id
 	if e.table == "auditorias_eventos" {
 		orderBy = "fecha_auditoria DESC, auditoria_evento_id DESC"
 	}
-	rows, err := h.db.QueryContext(c.Request.Context(), "SELECT * FROM "+e.table+" ORDER BY "+orderBy)
+	query := "SELECT * FROM " + e.table
+	where, args := scope.fragment(1)
+	if where != "" {
+		query += " WHERE " + where
+	}
+	query += " ORDER BY " + orderBy
+	rows, err := h.db.QueryContext(c.Request.Context(), query, args...)
 	if err != nil {
 		h.fail(c, "list "+e.table, err)
 		return
@@ -139,7 +157,22 @@ func (h *handlers) get(c *gin.Context) {
 	if !ok {
 		return
 	}
-	rows, err := h.db.QueryContext(c.Request.Context(), "SELECT * FROM "+e.table+" WHERE "+e.id+" = $1", c.Param("id"))
+	slug := c.Param("entity")
+	ac, ok := h.accessFor(c)
+	if !ok {
+		return
+	}
+	scope := readScope(e, slug, "read", ac)
+	if scope.deny {
+		writeError(c, http.StatusNotFound, "not_found", "resource not found")
+		return
+	}
+	query := "SELECT * FROM " + e.table + " WHERE " + e.id + " = $1"
+	where, scopeArgs := scope.fragment(2)
+	if where != "" {
+		query += " AND " + where
+	}
+	rows, err := h.db.QueryContext(c.Request.Context(), query, append([]any{c.Param("id")}, scopeArgs...)...)
 	if err != nil {
 		h.fail(c, "get "+e.table, err)
 		return
@@ -193,6 +226,26 @@ func (h *handlers) create(c *gin.Context) {
 	}
 	if e.table == "pagos" && values["estado"] != "reportado" {
 		writeError(c, http.StatusUnprocessableEntity, "validation_error", "new payments must start as reportado")
+		return
+	}
+	// Autorizacion antes de escribir: rol con permiso de alta y ambito de
+	// comunidad/empresa del registro que se va a crear (P0).
+	slug := c.Param("entity")
+	ac, ok := h.accessFor(c)
+	if !ok {
+		return
+	}
+	if err := checkCreateScope(e, slug, values, ac); err != nil {
+		if errors.Is(err, errForbiddenCommunity) {
+			writeError(c, http.StatusForbidden, "forbidden",
+				"the record does not belong to one of your communities")
+		} else {
+			writeError(c, http.StatusForbidden, "forbidden",
+				"the role is not allowed to create this resource")
+		}
+		return
+	}
+	if e.table == "invitaciones" && !h.authorizeInvitationCreate(c, values, ac) {
 		return
 	}
 	if e.table == "pagos" {
@@ -359,6 +412,21 @@ func (h *handlers) update(c *gin.Context) {
 			}
 		}
 	}
+	slug := c.Param("entity")
+	ac, ok := h.accessFor(c)
+	if !ok {
+		return
+	}
+	if !ac.can(slug, "update") {
+		writeError(c, http.StatusForbidden, "forbidden",
+			"the role is not allowed to update this resource")
+		return
+	}
+	scope := readScope(e, slug, "update", ac)
+	if scope.deny {
+		writeError(c, http.StatusNotFound, "not_found", "resource not found")
+		return
+	}
 	cols, args, err := orderedFields(values)
 	if err != nil {
 		writeError(c, http.StatusBadRequest, "invalid_request", err.Error())
@@ -369,7 +437,15 @@ func (h *handlers) update(c *gin.Context) {
 		sets[i] = fmt.Sprintf("%s = $%d", col, i+1)
 	}
 	args = append(args, c.Param("id"))
-	res, err := h.db.ExecContext(c.Request.Context(), "UPDATE "+e.table+" SET "+strings.Join(sets, ", ")+fmt.Sprintf(" WHERE %s = $%d", e.id, len(args)), args...)
+	idIndex := len(args)
+	where, scopeArgs := scope.fragment(idIndex + 1)
+	args = append(args, scopeArgs...)
+	statement := "UPDATE " + e.table + " SET " + strings.Join(sets, ", ") +
+		fmt.Sprintf(" WHERE %s = $%d", e.id, idIndex)
+	if where != "" {
+		statement += " AND " + where
+	}
+	res, err := h.db.ExecContext(c.Request.Context(), statement, args...)
 	if err != nil {
 		h.writeEntityError(c, "update "+e.table, err)
 		return
@@ -395,6 +471,21 @@ func (h *handlers) delete(c *gin.Context) {
 		writeError(c, http.StatusMethodNotAllowed, "method_not_allowed", "financial and event history cannot be deleted")
 		return
 	}
+	slug := c.Param("entity")
+	ac, ok := h.accessFor(c)
+	if !ok {
+		return
+	}
+	if !ac.can(slug, "delete") {
+		writeError(c, http.StatusForbidden, "forbidden",
+			"the role is not allowed to delete this resource")
+		return
+	}
+	scope := readScope(e, slug, "delete", ac)
+	if scope.deny {
+		writeError(c, http.StatusNotFound, "not_found", "resource not found")
+		return
+	}
 	var deletedValues map[string]any
 	if hasField(e, "comunidad_id") {
 		var cid sql.NullInt64
@@ -402,7 +493,12 @@ func (h *handlers) delete(c *gin.Context) {
 			deletedValues = map[string]any{"comunidad_id": cid.Int64}
 		}
 	}
-	res, err := h.db.ExecContext(c.Request.Context(), "DELETE FROM "+e.table+" WHERE "+e.id+" = $1", c.Param("id"))
+	where, scopeArgs := scope.fragment(2)
+	statement := "DELETE FROM " + e.table + " WHERE " + e.id + " = $1"
+	if where != "" {
+		statement += " AND " + where
+	}
+	res, err := h.db.ExecContext(c.Request.Context(), statement, append([]any{c.Param("id")}, scopeArgs...)...)
 	if err != nil {
 		h.writeEntityError(c, "delete "+e.table, err)
 		return

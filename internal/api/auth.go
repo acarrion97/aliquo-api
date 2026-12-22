@@ -34,6 +34,10 @@ func withAuth() gin.HandlerFunc {
 		slog.Warn("JWT_SECRET no definido: las rutas de datos quedan sin autenticar")
 		return func(c *gin.Context) {
 			c.Header("X-Auth-Disabled", "true")
+			// authz.go consulta esta marca: sin sesion validada no hay
+			// actor que autorizar, y la API queda en modo abierto (el
+			// comportamiento preexistente de este arranque sin Auth).
+			c.Set("auth.disabled", true)
 			c.Next()
 		}
 	}

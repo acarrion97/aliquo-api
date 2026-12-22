@@ -35,6 +35,9 @@ const qrDefaultTTL = 15 * time.Minute
 // renderice y lo comparta.
 //
 // POST /api/v1/invitaciones/:id/qr
+//   - la peticion la autoriza el servidor: emisor de la invitacion,
+//     administrador de la comunidad o residente relacionado con la unidad
+//     y con permiso de invitar (P0);
 //   - la invitacion debe existir y estar vigente (y no haber expirado);
 //   - se revocan las credenciales activas anteriores: queda un solo QR
 //     vigente por invitacion (evita acumular pases de un solo uso);
@@ -57,20 +60,29 @@ func (h *handlers) shareQR(c *gin.Context) {
 		return
 	}
 
-	var comunidadID int64
+	ac, ok := h.accessFor(c)
+	if !ok {
+		return
+	}
+
+	var comunidadID, emisorID, unidadID int64
 	var estado string
 	var validezFinal sql.NullTime
 	err = h.db.QueryRowContext(
 		c.Request.Context(),
-		"SELECT comunidad_id, estado, validez_final FROM invitaciones WHERE invitacion_id = $1",
+		"SELECT comunidad_id, usuario_id, unidad_id, estado, validez_final FROM invitaciones WHERE invitacion_id = $1",
 		invitacionID,
-	).Scan(&comunidadID, &estado, &validezFinal)
+	).Scan(&comunidadID, &emisorID, &unidadID, &estado, &validezFinal)
 	if err == sql.ErrNoRows {
 		writeError(c, http.StatusNotFound, "not_found", "invitation not found")
 		return
 	}
 	if err != nil {
 		h.fail(c, "share qr: load invitation", err)
+		return
+	}
+	// Se autoriza antes de revelar el estado de la invitacion.
+	if !h.authorizeQRShare(c, ac, comunidadID, emisorID, unidadID) {
 		return
 	}
 	if estado != "vigente" {
