@@ -235,6 +235,11 @@ func (h *handlers) create(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if e.table == "invitaciones" && ac != nil {
+		// La identidad emisora y la comunidad activa son datos del contexto
+		// autenticado, no campos que el cliente pueda alterar.
+		values["usuario_id"] = ac.actorID
+	}
 	if err := checkCreateScope(e, slug, values, ac); err != nil {
 		if errors.Is(err, errForbiddenCommunity) {
 			writeError(c, http.StatusForbidden, "forbidden",
