@@ -20,6 +20,7 @@ var preflightPaths = []string{
 	"/api/v1/pagos/:id/estado",
 	"/api/v1/invitaciones/:id/revocar",
 	"/api/v1/:entity/:id/qr",
+	"/api/v1/importaciones/:id/procesar",
 	"/qr/validate",
 	"/api/v1/guardia/context",
 	"/api/v1/guardia/sesiones",
@@ -61,6 +62,7 @@ func NewRouter(logger *slog.Logger, db *sql.DB) *gin.Engine {
 		data.DELETE("/:entity/:id", h.delete)
 		data.POST("/pagos/:id/estado", h.transitionPayment)
 		data.POST("/invitaciones/:id/revocar", h.revokeInvitation)
+		data.POST("/importaciones/:id/procesar", h.processImport)
 		// Emision de QR para compartir (v2.0 seccion 12): solo invitaciones.
 		data.POST("/:entity/:id/qr", h.shareQR)
 		data.GET("/guardia/context", h.guardContext)
