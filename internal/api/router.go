@@ -23,6 +23,7 @@ var preflightPaths = []string{
 	"/api/v1/importaciones/:id/procesar",
 	"/api/v1/integraciones/canales/:canal",
 	"/api/v1/integraciones/canales/:canal/prueba",
+	"/api/v1/integraciones/google/autorizar",
 	"/api/v1/integraciones/google/callback",
 	"/qr/validate",
 	"/api/v1/guardia/context",
