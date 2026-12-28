@@ -117,3 +117,14 @@ CREATE INDEX IF NOT EXISTS idx_consentimientos_notificaciones_persona_id
     ON consentimientos_notificaciones(persona_id);
 CREATE INDEX IF NOT EXISTS idx_consentimientos_notificaciones_canal
     ON consentimientos_notificaciones(canal);
+
+-- Credenciales de proveedores de notificaciones: el JSON se cifra en la API
+-- antes de persistirlo. La clave de cifrado solo vive en el entorno del API.
+CREATE TABLE IF NOT EXISTS configuraciones_canales_notificacion (
+    comunidad_id BIGINT NOT NULL REFERENCES comunidades(comunidad_id) ON DELETE CASCADE,
+    canal VARCHAR(30) NOT NULL,
+    credenciales_cifradas BYTEA NOT NULL,
+    actualizado_por BIGINT REFERENCES usuarios(usuario_id),
+    fecha_modificacion TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (comunidad_id, canal)
+);

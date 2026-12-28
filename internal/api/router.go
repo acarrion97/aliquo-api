@@ -21,6 +21,9 @@ var preflightPaths = []string{
 	"/api/v1/invitaciones/:id/revocar",
 	"/api/v1/:entity/:id/qr",
 	"/api/v1/importaciones/:id/procesar",
+	"/api/v1/integraciones/canales/:canal",
+	"/api/v1/integraciones/canales/:canal/prueba",
+	"/api/v1/integraciones/google/callback",
 	"/qr/validate",
 	"/api/v1/guardia/context",
 	"/api/v1/guardia/sesiones",
@@ -45,6 +48,7 @@ func NewRouter(logger *slog.Logger, db *sql.DB) *gin.Engine {
 	r.GET("/", h.root)
 	r.GET("/healthz", h.health)
 	r.GET("/api/v1/version", h.version)
+	r.GET("/api/v1/integraciones/google/callback", h.googleOAuthCallback)
 
 	// Validación del pase QR sin sesión: la abre el invitado desde el enlace
 	// compartido por WhatsApp (v2.0 secciones 08 y 12). Solo consulta el
@@ -63,6 +67,10 @@ func NewRouter(logger *slog.Logger, db *sql.DB) *gin.Engine {
 		data.POST("/pagos/:id/estado", h.transitionPayment)
 		data.POST("/invitaciones/:id/revocar", h.revokeInvitation)
 		data.POST("/importaciones/:id/procesar", h.processImport)
+		data.GET("/integraciones/canales/:canal", h.getChannelConfig)
+		data.PUT("/integraciones/canales/:canal", h.saveChannelConfig)
+		data.POST("/integraciones/canales/:canal/prueba", h.testChannelConfig)
+		data.POST("/integraciones/google/autorizar", h.startGoogleOAuth)
 		// Emision de QR para compartir (v2.0 seccion 12): solo invitaciones.
 		data.POST("/:entity/:id/qr", h.shareQR)
 		data.GET("/guardia/context", h.guardContext)

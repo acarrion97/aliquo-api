@@ -45,6 +45,20 @@ permisos con el formato `<pantalla>:<accion>` (`read`, `create`, `update`,
 `delete`). La interfaz consume los permisos vinculados al rol de la membresia
 de la comunidad activa; el seed no sustituye la autorizacion server-side.
 
+### Credenciales de canales de notificación
+
+La pantalla `Comunicaciones → Configuración de canales` guarda credenciales
+cifradas por comunidad. Define `NOTIFICATION_CONFIG_KEY` en el `.env` del API
+con una clave base64 de 32 bytes (`openssl rand -base64 32`) y consérvala:
+si cambia o se pierde, los secretos ya guardados no se podrán descifrar.
+Google OAuth requiere además `GOOGLE_OAUTH_REDIRECT_URL`, que debe coincidir
+exactamente con el URI autorizado en Google Cloud Console, y `FRONTEND_URL`
+para volver a la pantalla tras autorizar.
+
+Los botones de prueba de correo, SMS y WhatsApp realizan un envío real al
+destinatario indicado. Google Calendar usa OAuth y el permiso de creación de
+eventos; el token de renovación se guarda cifrado en la base.
+
 El flujo de garita valida los pases en linea, registra cada escaneo y consume
 el uso del QR dentro de la misma transaccion que registra el ingreso. Solo una
 sesion activa de guardia en un dispositivo/punto asignado puede operar el

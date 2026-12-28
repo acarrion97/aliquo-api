@@ -157,6 +157,9 @@ services:
       # la imagen de Supabase la dejo sin definir.
       AUTH_DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       JWT_ISSUER: ${SUPABASE_URL:-http://localhost:54326}/auth/v1
+      NOTIFICATION_CONFIG_KEY: ${NOTIFICATION_CONFIG_KEY}
+      GOOGLE_OAUTH_REDIRECT_URL: ${GOOGLE_OAUTH_REDIRECT_URL:-http://localhost:8080/api/v1/integraciones/google/callback}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 30s
