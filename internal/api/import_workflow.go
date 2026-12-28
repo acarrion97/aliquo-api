@@ -3,6 +3,7 @@ package api
 import (
 	"crypto/sha256"
 	"database/sql"
+	"encoding/binary"
 	"encoding/csv"
 	"encoding/hex"
 	"errors"
@@ -11,8 +12,12 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
+	"golang.org/x/text/encoding/charmap"
 )
 
 const maxImportFileSize = 25 << 20
@@ -80,9 +85,10 @@ func (h *handlers) processImport(c *gin.Context) {
 
 	var communityID, attachmentID int64
 	var importType, status string
+	var rowsAlreadyImported int
 	err = tx.QueryRowContext(c.Request.Context(),
-		"SELECT comunidad_id, adjunto_id, tipo, estado FROM importaciones WHERE importacion_id = $1 FOR UPDATE", importID,
-	).Scan(&communityID, &attachmentID, &importType, &status)
+		"SELECT comunidad_id, adjunto_id, tipo, estado, filas_ok FROM importaciones WHERE importacion_id = $1 FOR UPDATE", importID,
+	).Scan(&communityID, &attachmentID, &importType, &status, &rowsAlreadyImported)
 	if errors.Is(err, sql.ErrNoRows) {
 		writeError(c, http.StatusNotFound, "not_found", "import not found")
 		return
@@ -99,7 +105,7 @@ func (h *handlers) processImport(c *gin.Context) {
 		writeError(c, http.StatusUnprocessableEntity, "unsupported_import_type", "only unit imports are supported")
 		return
 	}
-	if status != "pendiente" {
+	if status != "pendiente" && !(status == "error" && rowsAlreadyImported == 0) {
 		writeError(c, http.StatusConflict, "invalid_transition", "only pending imports can be processed")
 		return
 	}
@@ -118,6 +124,12 @@ func (h *handlers) processImport(c *gin.Context) {
 	if !strings.EqualFold(expectedChecksum, hex.EncodeToString(checksum[:])) {
 		writeError(c, http.StatusUnprocessableEntity, "attachment_mismatch", "uploaded file does not match the import attachment")
 		return
+	}
+	if status == "error" {
+		if _, err := tx.ExecContext(c.Request.Context(), "DELETE FROM importacion_errores WHERE importacion_id = $1", importID); err != nil {
+			h.fail(c, "clear previous import errors", err)
+			return
+		}
 	}
 
 	result := importCSVUnits(c, tx, importID, communityID, rows)
@@ -164,11 +176,30 @@ type unitImportResult struct {
 }
 
 func readImportCSV(content []byte) ([][]string, error) {
-	text := strings.TrimPrefix(string(content), "\ufeff")
+	text, err := decodeCSVText(content)
+	if err != nil {
+		return nil, err
+	}
+	forcedDelimiter := rune(0)
+	firstLine, remainder, hasRemainder := strings.Cut(text, "\n")
+	if hasRemainder {
+		declaration := strings.TrimSpace(strings.TrimSuffix(firstLine, "\r"))
+		if strings.HasPrefix(strings.ToLower(declaration), "sep=") {
+			separator := strings.TrimSpace(declaration[4:])
+			if len([]rune(separator)) == 1 {
+				forcedDelimiter = []rune(separator)[0]
+				text = remainder
+			}
+		}
+	}
 	reader := csv.NewReader(strings.NewReader(text))
 	reader.TrimLeadingSpace = true
 	reader.FieldsPerRecord = -1
 	reader.ReuseRecord = false
+	reader.Comma = forcedDelimiter
+	if reader.Comma == 0 {
+		reader.Comma = detectCSVDelimiter(text)
+	}
 	rows, err := reader.ReadAll()
 	if err != nil {
 		return nil, fmt.Errorf("CSV is malformed: %w", err)
@@ -179,11 +210,131 @@ func readImportCSV(content []byte) ([][]string, error) {
 	return rows, nil
 }
 
+func decodeCSVText(content []byte) (string, error) {
+	if len(content) >= 2 && content[0] == 0xff && content[1] == 0xfe {
+		if len(content[2:])%2 != 0 {
+			return "", fmt.Errorf("CSV has invalid UTF-16 encoding")
+		}
+		units := make([]uint16, (len(content)-2)/2)
+		for i := range units {
+			units[i] = binary.LittleEndian.Uint16(content[2+i*2:])
+		}
+		return string(utf16.Decode(units)), nil
+	}
+	if len(content) >= 2 && content[0] == 0xfe && content[1] == 0xff {
+		if len(content[2:])%2 != 0 {
+			return "", fmt.Errorf("CSV has invalid UTF-16 encoding")
+		}
+		units := make([]uint16, (len(content)-2)/2)
+		for i := range units {
+			units[i] = binary.BigEndian.Uint16(content[2+i*2:])
+		}
+		return string(utf16.Decode(units)), nil
+	}
+	content = []byte(strings.TrimPrefix(string(content), "\ufeff"))
+	if utf8.Valid(content) {
+		return string(content), nil
+	}
+	decoded, err := charmap.Windows1252.NewDecoder().Bytes(content)
+	if err != nil {
+		return "", fmt.Errorf("CSV text encoding is not supported")
+	}
+	return string(decoded), nil
+}
+
+func detectCSVDelimiter(text string) rune {
+	counts := map[rune]int{',': 0, ';': 0, '\t': 0, '|': 0}
+	inQuotes := false
+	for _, char := range text {
+		if char == '"' {
+			inQuotes = !inQuotes
+			continue
+		}
+		if char == '\n' && !inQuotes {
+			break
+		}
+		if !inQuotes {
+			if _, supported := counts[char]; supported {
+				counts[char]++
+			}
+		}
+	}
+	best := ','
+	for _, delimiter := range []rune{';', '\t', '|'} {
+		if counts[delimiter] > counts[best] {
+			best = delimiter
+		}
+	}
+	return best
+}
+
+func normalizeImportHeader(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	value = strings.NewReplacer(
+		"á", "a", "à", "a", "ä", "a", "é", "e", "è", "e", "ë", "e",
+		"í", "i", "ì", "i", "ï", "i", "ó", "o", "ò", "o", "ö", "o",
+		"ú", "u", "ù", "u", "ü", "u", "ñ", "n",
+	).Replace(value)
+	var normalized strings.Builder
+	separator := false
+	for _, char := range value {
+		if unicode.IsLetter(char) || unicode.IsDigit(char) {
+			if separator && normalized.Len() > 0 {
+				normalized.WriteByte('_')
+			}
+			normalized.WriteRune(char)
+			separator = false
+		} else {
+			separator = true
+		}
+	}
+	return strings.Trim(normalized.String(), "_")
+}
+
+var importHeaderAliases = map[string]string{
+	"nombre_unidad": "nombre", "nombre_de_unidad": "nombre", "unidad": "nombre",
+	"codigo_unidad": "codigo", "codigo_de_unidad": "codigo", "cod": "codigo", "clave": "codigo",
+	"tipo_unidad": "tipo", "tipo_de_unidad": "tipo", "clase": "tipo",
+	"monto": "monto_base", "alicuota": "monto_base", "cuota_base": "monto_base", "valor_alicuota": "monto_base",
+	"monto_de_base": "monto_base", "torre_bloque_unidad": "torre_bloque",
+	"torre": "torre_bloque", "bloque": "torre_bloque", "ubicacion": "torre_bloque",
+	"status":             "estado",
+	"dia_de_vencimiento": "dia_vencimiento", "dia_pago": "dia_vencimiento",
+}
+
+func parseImportAmount(raw string) (float64, error) {
+	raw = strings.TrimSpace(raw)
+	raw = strings.NewReplacer("$", "", "USD", "", "usd", "", " ", "").Replace(raw)
+	comma := strings.LastIndex(raw, ",")
+	dot := strings.LastIndex(raw, ".")
+	switch {
+	case comma >= 0 && dot >= 0:
+		if comma > dot {
+			raw = strings.ReplaceAll(raw, ".", "")
+			raw = strings.ReplaceAll(raw, ",", ".")
+		} else {
+			raw = strings.ReplaceAll(raw, ",", "")
+		}
+	case comma >= 0:
+		if len(raw)-comma-1 == 3 {
+			raw = strings.ReplaceAll(raw, ",", "")
+		} else {
+			raw = strings.ReplaceAll(raw, ",", ".")
+		}
+	case dot >= 0 && len(raw)-dot-1 == 3:
+		raw = strings.ReplaceAll(raw, ".", "")
+	}
+	return strconv.ParseFloat(raw, 64)
+}
+
 func importCSVUnits(c *gin.Context, tx *sql.Tx, importID, communityID int64, rows [][]string) unitImportResult {
 	result := unitImportResult{total: max(0, len(rows)-1)}
 	headers := make(map[string]int, len(rows[0]))
 	for index, header := range rows[0] {
-		key := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(header, "\ufeff")))
+		key := normalizeImportHeader(strings.TrimPrefix(header, "\ufeff"))
+		if alias, exists := importHeaderAliases[key]; exists {
+			key = alias
+		}
 		if key != "" {
 			headers[key] = index
 		}
@@ -196,8 +347,10 @@ func importCSVUnits(c *gin.Context, tx *sql.Tx, importID, communityID int64, row
 		}
 	}
 	if len(missing) > 0 {
+		found := strings.Join(rows[0], ", ")
 		for _, field := range missing {
-			if err := insertImportError(c, tx, importID, 1, field, "columna_requerida", "missing required column: "+field); err != nil {
+			message := "Falta la columna obligatoria '" + field + "'. Encabezados detectados: " + found
+			if err := insertImportError(c, tx, importID, 1, field, "columna_requerida", message); err != nil {
 				result.fatal = err
 				return result
 			}
@@ -212,13 +365,13 @@ func importCSVUnits(c *gin.Context, tx *sql.Tx, importID, communityID int64, row
 			result.total--
 			continue
 		}
-		rowErrors := validateUnitRow(headers, row, rowNumber)
+		rowErrors := validateUnitRow(headers, len(rows[0]), row, rowNumber)
 		if len(rowErrors) == 0 {
 			if _, err := tx.ExecContext(c.Request.Context(), "SAVEPOINT import_unit_row"); err != nil {
 				result.fatal = err
 				return result
 			}
-			monto, _ := strconv.ParseFloat(strings.TrimSpace(row[headers["monto_base"]]), 64)
+			monto, _ := parseImportAmount(row[headers["monto_base"]])
 			var dueDate any
 			if index, exists := headers["dia_vencimiento"]; exists && index < len(row) && strings.TrimSpace(row[index]) != "" {
 				day, _ := strconv.Atoi(strings.TrimSpace(row[index]))
@@ -263,7 +416,7 @@ func importCSVUnits(c *gin.Context, tx *sql.Tx, importID, communityID int64, row
 	return result
 }
 
-func validateUnitRow(headers map[string]int, row []string, rowNumber int) []importRowError {
+func validateUnitRow(headers map[string]int, headerWidth int, row []string, rowNumber int) []importRowError {
 	fields := []string{"nombre", "codigo", "tipo", "monto_base", "torre_bloque", "estado"}
 	issues := make([]importRowError, 0)
 	get := func(field string) string {
@@ -279,7 +432,7 @@ func validateUnitRow(headers map[string]int, row []string, rowNumber int) []impo
 		}
 	}
 	if raw := get("monto_base"); raw != "" {
-		if value, err := strconv.ParseFloat(raw, 64); err != nil || value < 0 {
+		if value, err := parseImportAmount(raw); err != nil || value < 0 {
 			issues = append(issues, importRowError{row: rowNumber, field: "monto_base", code: "numero_invalido", message: "monto_base must be a non-negative number"})
 		}
 	}
@@ -289,7 +442,7 @@ func validateUnitRow(headers map[string]int, row []string, rowNumber int) []impo
 			issues = append(issues, importRowError{row: rowNumber, field: "dia_vencimiento", code: "numero_invalido", message: "dia_vencimiento must be a day from 1 to 31"})
 		}
 	}
-	if len(row) > len(headers) {
+	if len(row) > headerWidth {
 		issues = append(issues, importRowError{row: rowNumber, field: "fila", code: "columnas_extra", message: "row has more values than the header"})
 	}
 	return issues
