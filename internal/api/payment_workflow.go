@@ -106,9 +106,9 @@ func (h *handlers) transitionPayment(c *gin.Context) {
 	_, err = tx.ExecContext(
 		c.Request.Context(),
 		`UPDATE pagos
-		SET estado = $1, revisado_por = $2, fecha_revision = $3,
-		    fecha_confirmacion = CASE WHEN $1 = 'confirmado' THEN $3 ELSE fecha_confirmacion END,
-		    motivo_rechazo = CASE WHEN $1 = 'rechazado' THEN $4 ELSE NULL END,
+		SET estado = $1::text, revisado_por = $2, fecha_revision = $3,
+		    fecha_confirmacion = CASE WHEN $1::text = 'confirmado' THEN $3 ELSE fecha_confirmacion END,
+		    motivo_rechazo = CASE WHEN $1::text = 'rechazado' THEN $4 ELSE NULL END,
 		    fecha_modificacion = $3
 		WHERE pago_id = $5`,
 		input.Estado, actorID, now, nullableReason(input.Motivo), paymentID,

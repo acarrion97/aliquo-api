@@ -565,6 +565,14 @@ func readScope(e entity, slug, action string, ac *accessContext) authzScope {
 	// Contexto del portal de invitaciones (desplegables del formulario).
 	if len(cids) == 0 && contextReadEntities[slug] {
 		cids = ac.communitiesFor("invitaciones", "read")
+		if slug == "unidades" {
+			// Cobranza necesita las unidades como opciones de cargo/pago, aunque
+			// el rol no tenga acceso a la pantalla de administracion de unidades.
+			cids = joinIDs(
+				joinIDs(cids, ac.communitiesFor("cargos", "read")),
+				ac.communitiesFor("pagos", "read"),
+			)
+		}
 	}
 
 	switch slug {

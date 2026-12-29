@@ -17,6 +17,7 @@ var preflightPaths = []string{
 	"/api/v1/version",
 	"/api/v1/:entity",
 	"/api/v1/:entity/:id",
+	"/api/v1/personas/buscar-identificacion",
 	"/api/v1/pagos/:id/estado",
 	"/api/v1/invitaciones/:id/revocar",
 	"/api/v1/:entity/:id/qr",
@@ -60,6 +61,7 @@ func NewRouter(logger *slog.Logger, db *sql.DB) *gin.Engine {
 	// El preflight OPTIONS no pasa por aquí porque está registrado en r.
 	data := r.Group("/api/v1", withAuth())
 	{
+		data.GET("/personas/buscar-identificacion", h.lookupPersonByIdentification)
 		data.GET("/:entity", h.list)
 		data.POST("/:entity", h.create)
 		data.GET("/:entity/:id", h.get)
