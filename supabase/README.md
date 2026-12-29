@@ -48,7 +48,8 @@ de la comunidad activa; el seed no sustituye la autorizacion server-side.
 ### Credenciales de canales de notificación
 
 La pantalla `Comunicaciones → Configuración de canales` guarda credenciales
-cifradas por comunidad para correo, SMS y WhatsApp. Define
+cifradas por comunidad para correo (cualquier servidor SMTP con `STARTTLS`,
+`SSL/TLS` implícito o sin cifrado para red interna), SMS y WhatsApp. Define
 `NOTIFICATION_CONFIG_KEY` en el `.env` del API con una clave base64 de 32 bytes
 (`openssl rand -base64 32`) y consérvala: si cambia o se pierde, los secretos ya
 guardados no se podrán descifrar.

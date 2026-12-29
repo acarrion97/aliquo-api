@@ -37,14 +37,14 @@ type channelTestRequest struct {
 }
 
 var channelFields = map[string][]string{
-	"correo":          {"api_key", "remitente"},
+	"correo":          {"smtp_host", "smtp_port", "smtp_user", "smtp_password", "smtp_security", "remitente"},
 	"sms":             {"account_sid", "auth_token", "remitente"},
 	"whatsapp":        {"access_token", "phone_number_id"},
 	"google-calendar": {"calendar_id"},
 }
 
 var channelRequiredFields = map[string][]string{
-	"correo": {"api_key", "remitente"}, "sms": {"account_sid", "auth_token", "remitente"},
+	"correo": {"smtp_host", "smtp_port", "remitente"}, "sms": {"account_sid", "auth_token", "remitente"},
 	"whatsapp": {"access_token", "phone_number_id"},
 }
 
@@ -77,8 +77,13 @@ func (h *handlers) getChannelConfig(c *gin.Context) {
 		h.fail(c, "read channel config", err)
 		return
 	}
-	if _, err := decryptChannelCredentials(ciphertext); err != nil {
+	credentials, err := decryptChannelCredentials(ciphertext)
+	if err != nil {
 		h.fail(c, "decrypt channel config", err)
+		return
+	}
+	if channel == emailChannel {
+		writeJSON(c, http.StatusOK, map[string]any{"data": buildEmailChannelResponse(true, credentials, &updated)})
 		return
 	}
 	data := map[string]any{"configurado": true, "conectado": true, "campos": channelFields[channel], "fecha_modificacion": updated}
@@ -130,13 +135,22 @@ func (h *handlers) saveChannelConfig(c *gin.Context) {
 		h.fail(c, "read existing channel config", err)
 		return
 	}
-	for _, key := range channelRequiredFields[channel] {
-		if value := strings.TrimSpace(req.Credentials[key]); value != "" {
-			previous[key] = value
-		}
-		if previous[key] == "" {
-			writeError(c, http.StatusUnprocessableEntity, "missing_credential", "all required credentials must be provided")
+	if channel == emailChannel {
+		merged, mergeErr := mergeEmailCredentials(previous, req.Credentials)
+		if mergeErr != nil {
+			writeError(c, http.StatusUnprocessableEntity, "invalid_smtp_config", mergeErr.Error())
 			return
+		}
+		previous = merged
+	} else {
+		for _, key := range channelRequiredFields[channel] {
+			if value := strings.TrimSpace(req.Credentials[key]); value != "" {
+				previous[key] = value
+			}
+			if previous[key] == "" {
+				writeError(c, http.StatusUnprocessableEntity, "missing_credential", "all required credentials must be provided")
+				return
+			}
 		}
 	}
 	encoded, err := json.Marshal(previous)
@@ -156,6 +170,10 @@ func (h *handlers) saveChannelConfig(c *gin.Context) {
 		communityID, channel, ciphertext, ac.actorID)
 	if err != nil {
 		h.fail(c, "save channel config", err)
+		return
+	}
+	if channel == emailChannel {
+		writeJSON(c, http.StatusOK, map[string]any{"data": buildEmailChannelResponse(true, previous, nil)})
 		return
 	}
 	writeJSON(c, http.StatusOK, map[string]any{"data": map[string]any{"configurado": true, "conectado": true}})
@@ -288,11 +306,7 @@ func sendChannelTest(ctx context.Context, channel string, credentials channelCre
 	client := &http.Client{Timeout: 12 * time.Second}
 	switch channel {
 	case "correo":
-		body, _ := json.Marshal(map[string]any{"from": credentials["remitente"], "to": []string{recipient}, "subject": "Prueba de notificaciones ALIQUO", "text": "La conexión de correo de esta comunidad está funcionando."})
-		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.resend.com/emails", bytes.NewReader(body))
-		req.Header.Set("Authorization", "Bearer "+credentials["api_key"])
-		req.Header.Set("Content-Type", "application/json")
-		return providerRequest(client, req)
+		return sendSMTPTestEmail(ctx, credentials, recipient)
 	case "sms", "whatsapp":
 		var endpoint, to, from, auth string
 		form := url.Values{}
