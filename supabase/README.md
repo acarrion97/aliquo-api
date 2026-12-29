@@ -48,16 +48,35 @@ de la comunidad activa; el seed no sustituye la autorizacion server-side.
 ### Credenciales de canales de notificación
 
 La pantalla `Comunicaciones → Configuración de canales` guarda credenciales
-cifradas por comunidad. Define `NOTIFICATION_CONFIG_KEY` en el `.env` del API
-con una clave base64 de 32 bytes (`openssl rand -base64 32`) y consérvala:
-si cambia o se pierde, los secretos ya guardados no se podrán descifrar.
-Google OAuth requiere además `GOOGLE_OAUTH_REDIRECT_URL`, que debe coincidir
-exactamente con el URI autorizado en Google Cloud Console, y `FRONTEND_URL`
-para volver a la pantalla tras autorizar.
+cifradas por comunidad para correo (cualquier servidor SMTP con `STARTTLS`,
+`SSL/TLS` implícito o sin cifrado para red interna), SMS y WhatsApp. Define
+`NOTIFICATION_CONFIG_KEY` en el `.env` del API con una clave base64 de 32 bytes
+(`openssl rand -base64 32`) y consérvala: si cambia o se pierde, los secretos ya
+guardados no se podrán descifrar.
+
+Google Calendar se configura como **servicio global en el `.env` del API**, y
+cada **empresa** guarda únicamente su `calendar_id` (compartido entre todas sus
+comunidades) en `configuraciones_calendario_empresa`:
+
+- **Service Account (`GOOGLE_SERVICE_ACCOUNT_JSON`)**: JSON completo o en
+  base64 de la cuenta de servicio. Sin flujo OAuth; cada empresa comparte su
+  calendario con el `client_email` de la cuenta de servicio y guarda su
+  `calendar_id`.
+- **OAuth 2.0 (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+  `GOOGLE_OAUTH_REDIRECT_URL`)**: credenciales de la app en Google Cloud
+  Console. Cada empresa autoriza su propia cuenta y el `refresh_token` se
+  guarda cifrado en `configuraciones_calendario_empresa`.
+- **`GOOGLE_CALENDAR_MODE`** (opcional): `service_account` u `oauth`. Si se
+  omite y hay un solo método configurado, se usa automáticamente; si ambos
+  están presentes, se prioriza `service_account`.
+
+`GOOGLE_OAUTH_REDIRECT_URL` debe coincidir exactamente con el URI autorizado
+en Google Cloud Console, y `FRONTEND_URL` define la URL de retorno tras
+autorizar.
 
 Los botones de prueba de correo, SMS y WhatsApp realizan un envío real al
-destinatario indicado. Google Calendar usa OAuth y el permiso de creación de
-eventos; el token de renovación se guarda cifrado en la base.
+destinatario indicado. Google Calendar crea un evento de prueba en el
+calendario configurado de la empresa.
 
 El flujo de garita valida los pases en linea, registra cada escaneo y consume
 el uso del QR dentro de la misma transaccion que registra el ingreso. Solo una

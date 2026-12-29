@@ -128,3 +128,16 @@ CREATE TABLE IF NOT EXISTS configuraciones_canales_notificacion (
     fecha_modificacion TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (comunidad_id, canal)
 );
+
+-- Configuracion de calendario compartida por empresa. Las credenciales del
+-- servicio (Service Account u OAuth client) viven en el .env del API; aqui
+-- solo se guarda el calendar_id y, en modo OAuth, el refresh_token cifrado.
+CREATE TABLE IF NOT EXISTS configuraciones_calendario_empresa (
+    empresa_id BIGINT NOT NULL REFERENCES empresas(empresa_id) ON DELETE CASCADE,
+    proveedor VARCHAR(30) NOT NULL DEFAULT 'google-calendar',
+    calendar_id VARCHAR(255) NOT NULL DEFAULT 'primary',
+    credenciales_cifradas BYTEA,
+    actualizado_por BIGINT REFERENCES usuarios(usuario_id),
+    fecha_modificacion TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (empresa_id, proveedor)
+);
