@@ -11,6 +11,7 @@ schema_dir=/docker-entrypoint-initdb.d
 apply_schemas() {
     for schema in "$schema_dir"/*.sql; do
         [ -f "$schema" ] || continue
+        echo "Aplicando $(basename "$schema")"
         psql -v ON_ERROR_STOP=1 "$@" -f "$schema"
     done
 }
@@ -29,8 +30,9 @@ trap shutdown INT TERM
 # Con una base externa se comprueba con psql; con la embebida con pg_isready.
 wait_until_ready() {
     tries=0
-    until "$@" >/dev/null 2>&1; do
+    until err=$("$@" 2>&1 >/dev/null); do
         tries=$((tries + 1))
+        echo "intento $tries: la base de datos no responde: $err" >&2
         if [ "$tries" -ge 60 ]; then
             echo "timeout esperando la base de datos" >&2
             exit 1
@@ -47,7 +49,10 @@ if [ -n "${DATABASE_URL:-}" ]; then
     # Base de datos externa: Supabase local en desarrollo, PostgreSQL
     # gestionado en producción. El Postgres embebido no se arranca.
     echo "Usando base de datos externa (DATABASE_URL)"
-    wait_until_ready psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'select 1'
+    # Sin esto, un host inalcanzable puede dejar psql colgado sin avisar.
+    export PGCONNECT_TIMEOUT="${PGCONNECT_TIMEOUT:-10}"
+    wait_until_ready psql "$DATABASE_URL" -w -v ON_ERROR_STOP=1 -c 'select 1'
+    echo "Conexion con la base de datos OK"
 
     # Supabase Auth (GoTrue) entra como supabase_auth_admin. La imagen de
     # PostgreSQL de Supabase deja ese rol SIN contraseña (rolpassword NULL),
