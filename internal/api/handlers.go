@@ -235,11 +235,22 @@ func (h *handlers) create(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if ac != nil && !ac.isSuperadmin() {
+		for _, field := range []string{
+			"creado_por", "reportado_por", "revisado_por",
+			"confirmado_por", "ejecutada_por", "actor_id",
+		} {
+			if entityHasField(e, field) {
+				values[field] = ac.actorID
+			}
+		}
+	}
 	if e.table == "invitaciones" && ac != nil {
 		// La identidad emisora y la comunidad activa son datos del contexto
 		// autenticado, no campos que el cliente pueda alterar.
 		values["usuario_id"] = ac.actorID
 	}
+
 	if err := checkCreateScope(e, slug, values, ac); err != nil {
 		if errors.Is(err, errForbiddenCommunity) {
 			writeError(c, http.StatusForbidden, "forbidden",
@@ -303,6 +314,15 @@ func (h *handlers) create(c *gin.Context) {
 	values[e.id] = createdID
 	h.recordAudit(c, e, "crear_"+e.table, createdID, values)
 	writeJSON(c, http.StatusCreated, map[string]any{"data": values})
+}
+
+func entityHasField(e entity, field string) bool {
+	for _, allowed := range e.fields {
+		if allowed == field {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *handlers) createPayment(c *gin.Context, e entity, values map[string]any) {
